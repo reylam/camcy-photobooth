@@ -1,17 +1,18 @@
 // eslint-disable-next-line no-unused-vars
 import { motion } from "framer-motion";
 import { FiGithub } from "react-icons/fi";
-import { FaRegLaughSquint } from "react-icons/fa";
+import { FaRegLaughSquint, FaTree } from "react-icons/fa";
 import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet";
+import Snowfall from "react-snowfall";
 
 const marqueeItems = [
-  "✨ CAPTURE THE MOMENT ✨",
-  "📸 MOMENT RIZZ 🎞️",
-  "🌟 SAY TUNG TUNG SAHUR! 📷",
-  "⚡ POWERED BY CAMCY ⚡",
-  "🎉 EVENT-READY FUN 🥳",
-  "😋 SMILE, SNAP & SIGMA 😋",
+  "CAPTURE THE MOMENT",
+  "MOMENT RIZZ",
+  "SAY TUNG TUNG SAHUR!",
+  "CHRISTMAS EDITION",
+  "EVENT-READY FUN",
+  "SMILE, SNAP & SIGMA",
 ];
 
 export default function Home() {
@@ -66,6 +67,7 @@ export default function Home() {
       </script>
 
       <div className="relative bg-black h-screen w-full overflow-hidden">
+        <Snowfall color="#ffffff" />
         {/* Top Infinite Marquee */}
         <div className="absolute top-10 w-full overflow-hidden">
           <motion.div
@@ -199,6 +201,13 @@ export default function Home() {
             <span className="text-gray-600">|</span>
             <FaRegLaughSquint className="text-gray-400 text-xl" />
             <span className="text-gray-500 text-sm">RLS</span>
+            <span className="text-gray-600">|</span>
+            <div className="flex items-center gap-1">
+              <FaTree className="text-green-500 text-sm" />
+              <span className="text-green-300 text-sm font-medium">
+                Christmas Edition
+              </span>
+            </div>
           </motion.div>
         </div>
 

@@ -14,12 +14,13 @@ import {
   Keyboard,
 } from "lucide-react";
 import { FiGithub } from "react-icons/fi";
-import { FaRegLaughSquint } from "react-icons/fa";
+import { FaRegLaughSquint, FaTree } from "react-icons/fa";
 import useSound from "use-sound";
 import shutter from "../assets/shutter.mp3";
 import { HiChevronDoubleRight } from "react-icons/hi";
 import { useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet";
+import Snowfall from "react-snowfall";
 
 export default function Cheer() {
   const navigate = useNavigate();
@@ -371,7 +372,7 @@ export default function Cheer() {
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
           onClick={() => setShowShortcuts(true)}
-          className="fixed bottom-20 right-4 z-40 bg-gray-900 bg-opacity-70 p-3 rounded-full border border-gray-700 shadow-lg"
+          className="fixed bottom-26 right-4 z-40 bg-gray-900 bg-opacity-70 p-3 rounded-full border border-gray-700 shadow-lg"
           initial={{ opacity: 0, x: 20 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ delay: 1 }}
@@ -380,6 +381,7 @@ export default function Cheer() {
         </motion.button>
 
         <div className="container mx-auto px-4 py-8 relative z-10">
+          <Snowfall color="#ffffff" />
           <motion.div
             initial={{ opacity: 0, y: -40 }}
             animate={{ opacity: 1, y: 0 }}
@@ -710,12 +712,12 @@ export default function Cheer() {
           </div>
         </div>
 
-        {/* Footer */}
+        {/* Footer dengan tema Natal */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           transition={{ delay: 1.5, duration: 1 }}
-          className="p-2 flex items-center justify-center gap-2"
+          className="p-2 flex items-center justify-center gap-4"
         >
           <a
             href="https://github.com/reylam"
@@ -743,6 +745,13 @@ export default function Cheer() {
             <FaRegLaughSquint className="text-gray-400 text-xl" />
             <span className="text-gray-500 text-sm">RLS</span>
           </motion.div>
+          <span className="text-gray-600">|</span>
+          <div className="flex items-center gap-2">
+            <FaTree className="text-green-500 text-sm" />
+            <span className="text-green-300 text-sm font-medium">
+              Christmas Edition
+            </span>
+          </div>
         </motion.div>
       </div>
     </>

@@ -24,20 +24,22 @@ import {
   EyeOff,
 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
-//
+import Snowfall from "react-snowfall";
 
 // Import template images
 import colorfullStrip from "../assets/strip/colorfull.png";
 import cuteStrip from "../assets/strip/cute.png";
 import halloweenStrip from "../assets/strip/halloween.png";
 import spaceStrip from "../assets/strip/space.png";
-import strawHatStrip from "../assets/strip/straw_hat_advanture.png";
 import night from "../assets/strip/night.png";
 import racingSport from "../assets/strip/racing_sport.png";
 import onepiece from "../assets/strip/one-piece.png";
 import gamePixel from "../assets/strip/game_pixel.png";
 import coboy from "../assets/strip/coboy.png";
 import rrq from "../assets/strip/rrq.png";
+import christmas4 from "../assets/strip/christmas_4.png";
+import christmas3 from "../assets/strip/christmas_3.png";
+import christmas2 from "../assets/strip/christmas_2.png";
 
 // Import template assets
 import halloweenCat from "../assets/strip/halloween_assets/cat.png";
@@ -65,10 +67,6 @@ import coboyHorse from "../assets/strip/coboy/horse.png";
 import coboySaloonSign from "../assets/strip/coboy/saloon_sign.png";
 import coboyGate from "../assets/strip/coboy/gate.png";
 
-import narutoSummoner from "../assets/strip/naruto/summoner.png";
-import narutoSymbolNaruto from "../assets/strip/naruto/symbol_naruto.png";
-import narutoUchiha from "../assets/strip/naruto/uchiha.png";
-
 import raceLogo from "../assets/strip/racing_sport/logo_f1.png";
 import raceWheel from "../assets/strip/racing_sport/wheel.png";
 
@@ -76,6 +74,15 @@ import rrqBomb from "../assets/strip/rrq/bomb.png";
 import rrqBoxHead from "../assets/strip/rrq/box_head.png";
 import rrqOvalHead from "../assets/strip/rrq/oval_head.png";
 import rrqHastag from "../assets/strip/rrq/hastag_runner.png";
+
+import ice from "../assets/strip/christmas_4/ice.png";
+import snow_leaf from "../assets/strip/christmas_4/snow_leaf.png";
+import snow_right from "../assets/strip/christmas_4/snow_right.png";
+import snow_sleep from "../assets/strip/christmas_4/snow_sleep.png";
+
+import santa_with_pet from "../assets/strip/christmas_3/santa_with_pet.png";
+import santa from "../assets/strip/christmas_3/santa.png";
+import deer from "../assets/strip/christmas_3/deer.png";
 
 // Template data with precise photo positions
 const templates = [
@@ -88,6 +95,55 @@ const templates = [
     photoPositions: [
       { x: 30, y: 58, width: 362, height: 246 },
       { x: 411, y: 58, width: 362, height: 246 },
+    ],
+    assets: [
+      {
+        id: "runner_up",
+        image: rrqHastag,
+        x: 13,
+        y: 38,
+        width: 65,
+        height: 65,
+        preview: rrqHastag,
+      },
+      {
+        id: "bomb",
+        image: rrqBomb,
+        x: 720,
+        y: 40,
+        width: 75,
+        height: 75,
+        preview: rrqBomb,
+      },
+      {
+        id: "box_head",
+        image: rrqBoxHead,
+        x: 10,
+        y: 288,
+        width: 65,
+        height: 65,
+        preview: rrqBoxHead,
+      },
+      {
+        id: "oval_head",
+        image: rrqOvalHead,
+        x: 750,
+        y: 275,
+        width: 70,
+        height: 70,
+        preview: rrqOvalHead,
+      },
+    ],
+  },
+  {
+    id: "christmas2",
+    name: "Christmas",
+    image: christmas2,
+    photoCount: 2,
+    dimensions: { width: 800, height: 374 },
+    photoPositions: [
+      { x: 130, y: 90, width: 249, height: 170 },
+      { x: 409, y: 90, width: 249, height: 170 },
     ],
     assets: [
       {
@@ -280,6 +336,38 @@ const templates = [
     ],
   },
   {
+    id: "christmas3",
+    name: "Christmas",
+    image: christmas3,
+    photoCount: 3,
+    dimensions: { width: 292, height: 876 },
+    photoPositions: [
+      { x: 20, y: 90, width: 253, height: 177 },
+      { x: 20, y: 297, width: 253, height: 177 },
+      { x: 20, y: 504, width: 253, height: 177 },
+    ],
+    assets: [
+      {
+        id: "santa",
+        image: santa,
+        x: 10,
+        y: 230,
+        width: 50,
+        height: 50,
+        preview: santa,
+      },
+      {
+        id: "santa_with_pet",
+        image: santa_with_pet,
+        x: 91,
+        y: 470,
+        width: 110,
+        height: 44,
+        preview: santa_with_pet,
+      },
+    ],
+  },
+  {
     id: "cute",
     name: "Cute",
     image: cuteStrip,
@@ -438,65 +526,66 @@ const templates = [
 
   //4 Photos
   {
-    id: "straw_hat_adventure",
-    name: "Straw Hat Adventure",
-    image: strawHatStrip,
+    id: "christmas_4",
+    name: "Christmas Edition",
+    image: christmas4,
     photoCount: 4,
     dimensions: { width: 292, height: 940 },
     photoPositions: [
-      { x: 20, y: 100, width: 252, height: 177 },
-      { x: 20, y: 292, width: 252, height: 177 },
-      { x: 20, y: 484, width: 252, height: 177 },
-      { x: 20, y: 676, width: 252, height: 177 },
+      { x: 20, y: 20, width: 252, height: 177 },
+      { x: 20, y: 207, width: 252, height: 177 },
+      { x: 20, y: 394, width: 252, height: 177 },
+      { x: 20, y: 581, width: 252, height: 177 },
     ],
     assets: [
       {
-        id: "uchiha-left-top",
-        image: narutoUchiha,
-        x: -5,
-        y: 250,
-        width: 70,
-        height: 70,
-        preview: narutoUchiha,
+        id: "ice",
+        image: ice,
+        x: 10,
+        y: 10,
+        width: 50,
+        height: 50,
+        preview: ice,
       },
       {
-        id: "symbol-right-top",
-        image: narutoSymbolNaruto,
-        x: 210,
-        y: 250,
+        id: "ice_2",
+        image: ice,
+        x: 235,
+        y: 200,
+        width: 50,
+        height: 50,
+        preview: ice,
+      },
+      {
+        id: "snow_leaf",
+        image: snow_leaf,
+        x: -20,
+        y: 310,
         width: 120,
-        height: 70,
-        preview: narutoSymbolNaruto,
+        height: 120,
+        preview: snow_leaf,
       },
       {
-        id: "symbol-left-top",
-        image: narutoSymbolNaruto,
-        x: -30,
-        y: 640,
-        width: 120,
-        height: 70,
-        preview: narutoSymbolNaruto,
+        id: "snow_right",
+        image: snow_right,
+        x: 190,
+        y: 505,
+        width: 130,
+        height: 130,
+        preview: snow_right,
       },
       {
-        id: "uchiha-right-bottom",
-        image: narutoUchiha,
-        x: 230,
-        y: 640,
-        width: 70,
-        height: 70,
-        preview: narutoUchiha,
-      },
-      {
-        id: "summon",
-        image: narutoSummoner,
-        x: 110,
-        y: 443,
-        width: 70,
-        height: 70,
-        preview: narutoSummoner,
+        id: "snow_sleep",
+        image: snow_sleep,
+        x: -25,
+        y: 690,
+        width: 150,
+        height: 75,
+        preview: snow_sleep,
       },
     ],
   },
+
   {
     id: "racing_sport",
     name: "Racing Sport",
@@ -1388,6 +1477,7 @@ export default function FinalCapture() {
 
   return (
     <div className="min-h-screen bg-black text-white p-4 md:p-8">
+      <Snowfall color="#ffffff"/>
       {(isLoading || isSwitchingMode) && (
         <div className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50">
           <div className="text-center">
