@@ -66,12 +66,14 @@ const elfHat = svgDoc(
   600
 );
 
+// Perky ear pointing up: the base sits on the head, the tip leans outward
 const dogEar = svgDoc(
-  "0 0 140 220",
-  `<path d="M44 8 C104 0 136 62 132 142 C128 200 92 216 62 202 C30 188 10 122 14 62 C16 30 26 12 44 8 Z" fill="#7b4f2c"/>
-  <path d="M52 40 C92 40 110 90 106 146 C102 182 82 190 66 180 C46 168 36 120 38 80 C40 56 44 42 52 40 Z" fill="#b97f55"/>`,
+  "0 0 140 200",
+  `<path d="M10 196 C2 132 22 56 66 10 C76 0 90 2 96 14 C124 72 140 138 130 196 Z" fill="#7b4f2c"/>
+  <path d="M38 190 C34 138 48 84 72 46 C78 38 86 40 89 48 C104 92 112 140 104 190 Z" fill="#e9a48c"/>
+  <path d="M10 196 C30 178 52 184 70 192 C88 184 110 178 130 196 Z" fill="#5f3b1f"/>`,
   280,
-  440
+  400
 );
 
 const dogNose = svgDoc(
@@ -201,7 +203,7 @@ export const FACE_ART = {
   antlers: { src: svgUrl(antlers), aspect: 260 / 400, pivot: [0.5, 0.93] },
   redNose: { src: svgUrl(redNose), aspect: 1, pivot: [0.5, 0.5] },
   elfHat: { src: svgUrl(elfHat), aspect: 1, pivot: [0.5, 0.8] },
-  dogEar: { src: svgUrl(dogEar), aspect: 220 / 140, pivot: [0.35, 0.06] },
+  dogEar: { src: svgUrl(dogEar), aspect: 200 / 140, pivot: [0.5, 0.94] },
   dogNose: { src: svgUrl(dogNose), aspect: 90 / 120, pivot: [0.5, 0.45] },
   tongue: { src: svgUrl(tongue), aspect: 140 / 100, pivot: [0.5, 0.03] },
   hollyCrown: { src: svgUrl(hollyCrown), aspect: 210 / 360, pivot: [0.5, 0.43] },

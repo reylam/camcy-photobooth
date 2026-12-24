@@ -19,35 +19,32 @@ const row = (count, w, h, gap, y) => {
   }));
 };
 
+// Title and subtitle centred at the top, photos in one row, the date stamp
+// centred under the photos (324 px wide at full-HD scale) and the logo below it.
+const DATE_WIDTH = 324;
+const centred = (y) => ({ x: (W - DATE_WIDTH) / 2, y });
+
 const LAYOUTS = {
   2: {
-    slots: row(2, 780, 585, 60, 285),
-    title: { x: 0, y: 100, width: W, fontSize: 112 },
-    subtitle: { x: 0, y: 935, width: W },
-    logo: { x: 1720, y: 880, size: 120 },
-    date: { x: 150, y: 912 },
-    multiline: false,
+    slots: row(2, 760, 570, 60, 246),
+    title: { y: 52, fontSize: 104 },
+    subtitle: { y: 176 },
+    date: centred(850),
+    logo: { x: 928, y: 970, size: 64 },
   },
   3: {
-    slots: row(3, 560, 420, 40, 320),
-    title: { x: 0, y: 118, width: W, fontSize: 112 },
-    subtitle: { x: 0, y: 860, width: W },
-    logo: { x: 1720, y: 880, size: 120 },
-    date: { x: 80, y: 900 },
-    multiline: false,
+    slots: row(3, 560, 420, 40, 280),
+    title: { y: 62, fontSize: 108 },
+    subtitle: { y: 190 },
+    date: centred(756),
+    logo: { x: 924, y: 908, size: 72 },
   },
   4: {
-    slots: [
-      { x: 100, y: 100, width: 560, height: 420 },
-      { x: 700, y: 100, width: 560, height: 420 },
-      { x: 100, y: 560, width: 560, height: 420 },
-      { x: 700, y: 560, width: 560, height: 420 },
-    ],
-    title: { x: 1300, y: 280, width: 540, fontSize: 132, lineHeight: 1 },
-    subtitle: { x: 1300, y: 600, width: 540 },
-    logo: { x: 1505, y: 720, size: 130 },
-    date: { x: 1408, y: 880 },
-    multiline: true,
+    slots: row(4, 420, 315, 36, 300),
+    title: { y: 72, fontSize: 112 },
+    subtitle: { y: 204 },
+    date: centred(684),
+    logo: { x: 920, y: 860, size: 80 },
   },
 };
 
@@ -118,7 +115,7 @@ const THEMES = [
   {
     id: "candy",
     name: "Candy Cane",
-    titles: ["Merry Christmas", "Merry\nChristmas"],
+    title: "Merry Christmas",
     titleColor: "#f2e8d5",
     subtitleColor: "#f7d7cf",
     mat: "#f2e8d5",
@@ -136,7 +133,7 @@ const THEMES = [
   {
     id: "pine",
     name: "Pine Night",
-    titles: ["Season's Greetings", "Season's\nGreetings"],
+    title: "Season's Greetings",
     titleColor: "#f2c14e",
     subtitleColor: "#e9dcb6",
     mat: "#f2e8d5",
@@ -162,7 +159,7 @@ const THEMES = [
   {
     id: "snow",
     name: "Snow Day",
-    titles: ["Let it Snow", "Let it\nSnow"],
+    title: "Let it Snow",
     titleColor: "#15110e",
     subtitleColor: "#c8322f",
     mat: "#ffffff",
@@ -207,6 +204,7 @@ const build = (theme, count) => {
     image: svgUrl(svg),
     photoCount: count,
     featured: true,
+    christmas: true,
     dimensions: { width: W, height: H },
     photoPositions: layout.slots,
     logo: layout.logo,
@@ -214,25 +212,23 @@ const build = (theme, count) => {
     textOptions: [
       {
         id: "title",
-        defaultText: theme.titles[layout.multiline ? 1 : 0],
-        x: layout.title.x,
+        defaultText: theme.title,
+        x: 0,
         y: layout.title.y,
-        width: layout.title.width,
+        width: W,
         align: "center",
         fontSize: layout.title.fontSize,
-        lineHeight: layout.title.lineHeight ?? 1.1,
+        lineHeight: 1.1,
         fontFamily: "Fraunces",
         fontStyle: "italic 500",
         color: theme.titleColor,
       },
       {
         id: "subtitle",
-        defaultText: layout.multiline
-          ? `CAMCY BOOTH\nCHRISTMAS ${YEAR}`
-          : `CAMCY BOOTH · CHRISTMAS ${YEAR}`,
-        x: layout.subtitle.x,
+        defaultText: `CAMCY BOOTH · CHRISTMAS ${YEAR}`,
+        x: 0,
         y: layout.subtitle.y,
-        width: layout.subtitle.width,
+        width: W,
         align: "center",
         fontSize: 26,
         lineHeight: 1.6,

@@ -42,6 +42,7 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [needsInteraction, setNeedsInteraction] = useState(false);
   const [volume, setVolume] = useState(0.5);
+  const channelRef = useRef(null);
 
   const play = useCallback(() => {
     const audio = audioRef.current;
@@ -51,12 +52,32 @@ export default function App() {
       .then(() => {
         setIsPlaying(true);
         setNeedsInteraction(false);
+        channelRef.current?.postMessage("playing"); // hush other open tabs
       })
       .catch((error) => {
         if (error.name === "AbortError") return; // track changed mid-load
         setIsPlaying(false);
         if (error.name === "NotAllowedError") setNeedsInteraction(true);
       });
+  }, []);
+
+  // With the booth open in two tabs both would play and the music sounds
+  // doubled. Whichever tab starts playing last keeps the music.
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("camcy-music");
+    channel.onmessage = (event) => {
+      if (event.data !== "playing") return;
+      wantsMusicRef.current = false;
+      audioRef.current?.pause();
+      setIsPlaying(false);
+      setNeedsInteraction(false);
+    };
+    channelRef.current = channel;
+    return () => {
+      channelRef.current = null;
+      channel.close();
+    };
   }, []);
 
   // Switch track on route change, keep playing if music was on
@@ -127,7 +148,7 @@ export default function App() {
           <button
             onClick={toggleMute}
             aria-label={volume === 0 ? "Unmute" : "Mute"}
-            className="rounded-full p-1.5 text-cream/70 transition-colors hover:bg-cream/10 hover:text-cream"
+            className="hidden rounded-full p-1.5 text-cream/70 transition-colors hover:bg-cream/10 hover:text-cream sm:block"
           >
             {volume === 0 ? <VolumeX size={16} /> : <Volume2 size={16} />}
           </button>

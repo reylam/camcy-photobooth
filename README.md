@@ -10,15 +10,16 @@ Live: https://camcybooth.vercel.app
 | --------- | ---------------------------- | --------------------------------------------------------- |
 | `/`       | `src/pages/Home.jsx`         | Landing page                                              |
 | `/cheers` | `src/pages/Cheer.jsx`        | Camera: timer, face effects, filters, upload, shortcuts   |
-| `/final`  | `src/pages/FinalCapture.jsx` | Strip editor (Konva): custom layout or template, export   |
+| `/final`  | `src/pages/FinalCapture.jsx` | Strip editor (Konva): custom layout or template, drag a photo onto another to swap them, export |
 
 Other pieces:
 
 - `src/data/templates.js` – frame templates (image, photo slots, optional stickers/text)
-- `src/data/canvaTemplates.js` – frames designed in Canva and exported as PNG (`src/assets/canva/`): vertical 1080×1920 and horizontal 1920×1080. In the editor, vertical and horizontal frames are listed separately (vertical first)
-- `src/data/hdTemplates.js` – 1920×1080 frames (3 themes × 2/3/4 photos), drawn as SVG in code
-- `src/ar/` – face tracking (MediaPipe Face Landmarker) and the live face effects drawn on a canvas over the camera
-- `src/art/` – SVG art drawn in code: face-effect art (`faceArt.js`) and die-cut stickers (`stickers.js`)
+- `src/data/canvaTemplates.js` – 119 frames designed in Canva and exported as PNG (`src/assets/canva/`, file name `<theme>_<photos>.png`; horizontal ones end in `_h2/_h3/_h4`): vertical 1080×1920 and horizontal 1920×1080. 83 are Christmas edition (`christmas: true`), the rest are everyday themes (minimalist, cute, vintage, elegant, fun and seasonal). The file is generated from the Canva layout data, so slot rectangles and the date position match the artwork exactly. Layout rules: the title is centred at the top; the date stamp is centred in the middle band (between photos 1–2 for 2 photos, 2–3 for 3 and 4 photos, under the row for horizontal frames); the small logo + "camcy booth" wordmark is centred at the bottom; 4-photo vertical strips are one column (never a 2×2 grid). Every frame has 4 optional frame stickers (`assets`, toggled under "Frame stickers"): Christmas themes use the ids in `src/art/stickers.js`, the other themes use `src/art/frameStickers.js`
+- `src/data/hdTemplates.js` – 1920×1080 frames (3 themes × 2/3/4 photos in one row), drawn as SVG in code; editable title centred at the top, date centred under the photos, logo below it
+- `src/utils/storyImage.js` – Instagram Story share: puts the finished strip on a 1080×1920 Canva story background (`story_midnight.png` / `story_cream.png`). Phones get the share sheet (Instagram → Story); elsewhere the image is saved and Instagram is opened
+- `src/ar/` – face tracking (MediaPipe Face Landmarker), the live face effects drawn on a canvas over the camera, and the camera backgrounds (`backgrounds.js`, `useBackground.js`)
+- `src/art/` – SVG art drawn in code: face-effect art (`faceArt.js`), die-cut stickers (`stickers.js`) and the frame stickers for the non-Christmas Canva frames (`frameStickers.js`). `stickers.js` also lists illustrated stickers made in Canva (`src/assets/stickers/`, transparent 512px PNGs)
 - `src/utils/filters.js` – photo filters, shared by the live preview and the exported strip
 - `src/components/ui.jsx` – shared UI (buttons, labels, header, footer, snow)
 - `src/App.jsx` – routes and per-page background music
@@ -41,8 +42,11 @@ Add an entry to `templates` in `src/data/templates.js`:
   assets: [                           // optional stickers the user can toggle
     { id: "star", image: star, preview: star, x: 10, y: 10, width: 50, height: 50 },
   ],
+  christmas: true,                    // optional: red card + ✦ in the frame picker
 }
 ```
+
+Christmas edition frames (`isChristmas` in `templates.js`: `christmas: true`, or an id starting with `christmas`) get a red card in the frame picker.
 
 ## Face effects
 
@@ -50,9 +54,19 @@ Face tracking uses [`@mediapipe/tasks-vision`](https://ai.google.dev/edge/mediap
 
 - The model is served from `public/models/face_landmarker.task`.
 - The WASM runtime is loaded from jsDelivr, pinned to the installed version (`WASM_URL` in `src/ar/faceTracker.js`). Update the URL when upgrading the package.
-- The effect is drawn on a canvas on top of the video and merged into the photo at capture time. Uploaded photos do not get face effects.
+- Effects can be combined, one per spot on the face. Each effect lists its `slots` (`head`, `eyes`, `nose`, `mouth`, `cheeks`, `snow`, `lights`); picking one swaps out any active effect that shares a slot (`toggleEffect`). They are drawn from the face outwards, so hats sit on top.
+- Everyone in the shot gets the effects: the landmarker tracks up to 6 faces (`numFaces` in `faceTracker.js`), and each face keeps its own smoothing state, matched frame to frame by the nearest nose (`useFaceEffects.js`).
+- The effects are drawn on a canvas on top of the video and merged into the photo at capture time. Uploaded photos do not get face effects.
 
-To add an effect, add an entry to `EFFECTS` in `src/ar/effects.js`. Its `draw(ctx, { faces, width, height, time, state })` gets one `faceFrame` per face (face width, angle, key points and an `at(anchor, side, up)` helper measured in face widths).
+To add an effect, add an entry to `EFFECTS` in `src/ar/effects.js`. Give it `slots`. Its `draw(ctx, { faces, width, height, time, state })` gets one `faceFrame` per face (face width, angle, key points and an `at(anchor, side, up)` helper measured in face widths).
+
+## Camera backgrounds
+
+On `/cheers` the background behind the person can be blurred or replaced (a few Christmas scenes painted in code, or a photo the user uploads).
+
+- The person is cut out with MediaPipe's selfie segmenter (`public/models/selfie_segmenter.tflite`, loaded only when a background is picked) and the result is painted on a canvas between the video and the face effects. The photo is taken from that canvas, so the background is part of the shot.
+- The blur shrinks and stretches the frame instead of using `ctx.filter`, which Safari does not support.
+- To add a scene, add a painter to `SCENES` and an entry to `BACKGROUNDS` in `src/ar/backgrounds.js`.
 
 ## Development
 

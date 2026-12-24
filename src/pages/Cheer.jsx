@@ -9,14 +9,18 @@ import {
   RotateCcw,
   CameraOff,
   Loader2,
+  Droplets,
+  ImagePlus,
 } from "lucide-react";
 import useSound from "use-sound";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet";
 import shutter from "../assets/shutter.mp3";
 import { FILTERS, getFilterCss } from "../utils/filters";
-import { EFFECTS } from "../ar/effects";
+import { EFFECTS, getEffect, toggleEffect } from "../ar/effects";
 import { useFaceEffects } from "../ar/useFaceEffects";
+import { useBackground } from "../ar/useBackground";
+import { BACKGROUNDS, isScene, sceneThumb } from "../ar/backgrounds";
 import { FACE_ART } from "../art/faceArt";
 import {
   Button,
@@ -30,6 +34,7 @@ import {
 const TIMER_OPTIONS = [3, 5, 7, 10].map((s) => ({ value: s, label: `${s}s` }));
 const COUNT_VALUES = [2, 3, 4];
 const COUNT_OPTIONS = COUNT_VALUES.map((n) => ({ value: n, label: String(n) }));
+const STRIP_COLS = { 2: "grid-cols-2", 3: "grid-cols-3", 4: "grid-cols-4" };
 
 const readFile = (file) =>
   new Promise((resolve, reject) => {
@@ -49,6 +54,8 @@ export default function Cheer() {
   const webcamRef = useRef(null);
   const overlayRef = useRef(null);
   const fileInputRef = useRef(null);
+  const backgroundRef = useRef(null);
+  const backgroundInputRef = useRef(null);
 
   // Coming back from the editor keeps the photos you already took.
   const [shots, setShots] = useState(() => location.state?.images ?? []);
@@ -58,7 +65,9 @@ export default function Cheer() {
   });
   const [timer, setTimer] = useState(3);
   const [filter, setFilter] = useState("none");
-  const [effect, setEffect] = useState("santa");
+  const [effects, setEffects] = useState(["santa"]);
+  const [background, setBackground] = useState("none");
+  const [customBackground, setCustomBackground] = useState(null);
   const [countdown, setCountdown] = useState(null);
   const [flash, setFlash] = useState(false);
   const [devices, setDevices] = useState([]);
@@ -67,11 +76,11 @@ export default function Cheer() {
   const [cameraError, setCameraError] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [showMobileNote, setShowMobileNote] = useState(isSmallDevice);
-  const [playShutter] = useSound(shutter);
+  const [playShutter] = useSound(shutter, { interrupt: true });
 
   const isFull = shots.length >= shotCount;
   const isCounting = countdown !== null;
-  const fxStatus = useFaceEffects(webcamRef, overlayRef, effect);
+  const fxStatus = useFaceEffects(webcamRef, overlayRef, effects);
 
   const filterRef = useRef(filter);
   const mirroredRef = useRef(mirrored);
@@ -79,6 +88,18 @@ export default function Cheer() {
     filterRef.current = filter;
     mirroredRef.current = mirrored;
   }, [filter, mirrored]);
+
+  const bgStatus = useBackground(webcamRef, backgroundRef, {
+    id: background,
+    customSrc: customBackground,
+    mirroredRef,
+  });
+  // The composited canvas replaces the raw video once the first mask is in
+  const showBackground = bgStatus === "ready";
+  const showBackgroundRef = useRef(false);
+  useEffect(() => {
+    showBackgroundRef.current = showBackground;
+  }, [showBackground]);
 
   // Grab the current video frame with the live effect drawn on top
   const captureFrame = () => {
@@ -93,7 +114,8 @@ export default function Cheer() {
       ctx.translate(w, 0);
       ctx.scale(-1, 1);
     }
-    ctx.drawImage(video, 0, 0, w, h);
+    const base = showBackgroundRef.current ? backgroundRef.current : video;
+    ctx.drawImage(base, 0, 0, w, h);
     const overlay = overlayRef.current;
     if (overlay?.width) ctx.drawImage(overlay, 0, 0, w, h);
     return canvas.toDataURL("image/jpeg", 0.92);
@@ -196,6 +218,19 @@ export default function Cheer() {
     );
   };
 
+  const pickBackground = (id) => {
+    if (id === "custom") backgroundInputRef.current?.click();
+    else setBackground(id);
+  };
+
+  const handleBackgroundUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setCustomBackground(await readFile(file));
+    setBackground("custom");
+  };
+
   const goToEditor = () => navigate("/final", { state: { images: shots } });
 
   return (
@@ -221,7 +256,7 @@ export default function Cheer() {
           <TopBar step={1} />
 
           <AnimatePresence>
-            {cameraReady && fxStatus === "loading" && effect !== "none" && (
+            {cameraReady && (fxStatus === "loading" || bgStatus === "loading") && (
               <motion.div
                 role="status"
                 initial={{ opacity: 0, y: -12 }}
@@ -231,7 +266,7 @@ export default function Cheer() {
               >
                 <Loader2 size={16} className="animate-spin text-booth" />
                 <span>
-                  Loading face effects
+                  {fxStatus === "loading" ? "Loading face effects" : "Loading background"}
                   <span className="text-cream/50"> · you can already shoot</span>
                 </span>
               </motion.div>
@@ -253,7 +288,7 @@ export default function Cheer() {
             </div>
           )}
 
-          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_280px]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-8 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-10">
             {/* Camera */}
             <section>
               <div className="mb-5 flex flex-wrap items-end gap-x-8 gap-y-4">
@@ -330,6 +365,13 @@ export default function Cheer() {
                       className="h-full w-full object-cover"
                     />
                     <canvas
+                      ref={backgroundRef}
+                      className={`pointer-events-none absolute inset-0 h-full w-full object-cover ${
+                        showBackground ? "" : "invisible"
+                      }`}
+                      style={{ transform: mirrored ? "scaleX(-1)" : undefined }}
+                    />
+                    <canvas
                       ref={overlayRef}
                       className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                       style={{ transform: mirrored ? "scaleX(-1)" : undefined }}
@@ -346,9 +388,9 @@ export default function Cheer() {
                     </p>
                   </div>
                 )}
-                {fxStatus === "error" && (
+                {(fxStatus === "error" || bgStatus === "error") && (
                   <span className="absolute bottom-3 left-3 rounded-full bg-booth/90 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.15em] text-cream">
-                    Face effects unavailable
+                    {fxStatus === "error" ? "Face effects" : "Background"} unavailable
                   </span>
                 )}
 
@@ -380,22 +422,41 @@ export default function Cheer() {
               </div>
 
               <div className="mt-5">
-                <Label>Effects</Label>
+                <div className="flex items-baseline justify-between gap-3">
+                  <Label>Effects</Label>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.15em] text-cream/40">
+                    Mix them · one per spot
+                  </span>
+                </div>
                 <div className="mt-2 flex gap-2 overflow-x-auto pb-1 pr-10 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)]">
-                  {EFFECTS.map((fx) => (
+                  {EFFECTS.map((fx) => {
+                    const active =
+                      fx.id === "none" ? effects.length === 0 : effects.includes(fx.id);
+                    // What picking this would knock out, e.g. "Swaps out Santa Hat"
+                    const swaps = active
+                      ? []
+                      : effects.filter((id) => !toggleEffect(effects, fx.id).includes(id));
+                    return (
                     <button
                       key={fx.id}
-                      onClick={() => setEffect(fx.id)}
-                      aria-pressed={effect === fx.id}
+                      onClick={() => setEffects((current) => toggleEffect(current, fx.id))}
+                      aria-pressed={active}
+                      title={
+                        fx.id === "none"
+                          ? "Turn every effect off"
+                          : swaps.length
+                          ? `Swaps out ${swaps.map((id) => getEffect(id).label).join(" & ")}`
+                          : undefined
+                      }
                       className={`flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm transition-colors ${
-                        effect === fx.id
+                        active
                           ? "border-cream bg-cream text-ink"
                           : "border-cream/15 text-cream/70 hover:border-cream/40 hover:text-cream"
                       }`}
                     >
                       <span
                         className={`flex h-8 w-8 items-center justify-center rounded-full ${
-                          effect === fx.id ? "bg-ink/10" : "bg-cream/10"
+                          active ? "bg-ink/10" : "bg-cream/10"
                         }`}
                       >
                         {fx.icon ? (
@@ -406,8 +467,60 @@ export default function Cheer() {
                       </span>
                       {fx.label}
                     </button>
-                  ))}
+                    );
+                  })}
                 </div>
+              </div>
+
+              <div className="mt-4">
+                <div className="flex items-baseline justify-between gap-3">
+                  <Label>Background</Label>
+                  <span className="font-mono text-[10px] uppercase tracking-[0.15em] text-cream/40">
+                    Swaps what's behind you
+                  </span>
+                </div>
+                <div className="mt-2 flex gap-2 overflow-x-auto pb-1 pr-10 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)]">
+                  {BACKGROUNDS.map((bg) => {
+                    const active = background === bg.id;
+                    const thumb = isScene(bg.id)
+                      ? sceneThumb(bg.id)
+                      : bg.id === "custom"
+                        ? customBackground
+                        : null;
+                    return (
+                      <button
+                        key={bg.id}
+                        onClick={() => pickBackground(bg.id)}
+                        aria-pressed={active}
+                        title={bg.id === "custom" ? "Upload a photo to stand in front of" : undefined}
+                        className={`flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm transition-colors ${
+                          active
+                            ? "border-cream bg-cream text-ink"
+                            : "border-cream/15 text-cream/70 hover:border-cream/40 hover:text-cream"
+                        }`}
+                      >
+                        <span
+                          className={`flex h-8 w-8 items-center justify-center overflow-hidden rounded-full bg-cover bg-center ${
+                            active ? "bg-ink/10" : "bg-cream/10"
+                          }`}
+                          style={thumb ? { backgroundImage: `url("${thumb}")` } : undefined}
+                        >
+                          {bg.id === "none" && <X size={14} />}
+                          {bg.id === "blur" && <Droplets size={14} />}
+                          {bg.id === "custom" && !thumb && <ImagePlus size={14} />}
+                        </span>
+                        {bg.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <input
+                  ref={backgroundInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleBackgroundUpload}
+                  className="hidden"
+                />
               </div>
 
               <div className="mt-4">
@@ -430,7 +543,8 @@ export default function Cheer() {
                 </div>
               </div>
 
-              <div className="mt-8 flex items-center justify-between gap-4">
+              {/* Centred on phones so the floating music button never covers Reset */}
+              <div className="mt-6 flex items-center justify-center gap-6 sm:mt-8 sm:justify-between sm:gap-4">
                 <Button
                   variant="ghost"
                   onClick={() => fileInputRef.current?.click()}
@@ -485,8 +599,9 @@ export default function Cheer() {
                   {shots.length}/{shotCount}
                 </span>
               </div>
-              <div className="mx-auto w-full max-w-[240px] rotate-[1.5deg] bg-cream p-3 pb-4 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)]">
-                <div className="space-y-3">
+              {/* Phones: one row of thumbnails. Desktop: a tilted paper strip. */}
+              <div className="mx-auto w-full bg-cream p-2 pb-3 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)] lg:max-w-[240px] lg:rotate-[1.5deg] lg:p-3 lg:pb-4">
+                <div className={`grid gap-2 lg:grid-cols-1 lg:gap-3 ${STRIP_COLS[shotCount]}`}>
                   {Array.from({ length: shotCount }, (_, i) => {
                     const shot = shots[i];
                     return (
@@ -520,8 +635,8 @@ export default function Cheer() {
                     );
                   })}
                 </div>
-                <p className="mt-3 flex items-center justify-center gap-2 font-display italic text-ink/60">
-                  <img src="/camcy.svg" alt="" className="h-6 w-6" />
+                <p className="mt-2 flex items-center justify-center gap-2 font-display text-sm italic text-ink/60 lg:mt-3 lg:text-base">
+                  <img src="/camcy.svg" alt="" className="h-5 w-5 lg:h-6 lg:w-6" />
                   camcy booth
                 </p>
               </div>

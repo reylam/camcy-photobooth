@@ -60,7 +60,7 @@ function SampleStrip({ templateId, captions, className, initial, animate }) {
       {template.photoPositions.map((slot, i) => (
         <div
           key={i}
-          className="absolute flex items-center justify-center bg-ink/90 font-mono text-[9px] uppercase tracking-[0.2em] text-cream/55"
+          className="absolute flex items-center justify-center bg-ink/90 px-1 text-center font-mono text-[8px] uppercase leading-snug tracking-[0.15em] text-cream/55 sm:text-[9px] sm:tracking-[0.2em]"
           style={{
             left: pct(slot.x, width),
             top: pct(slot.y, height),
@@ -125,14 +125,13 @@ export default function Home() {
           </header>
 
           {/* Hero */}
-          <main className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-6 py-8 lg:grid-cols-[1.15fr_0.85fr] lg:py-0">
+          <main className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)] flex-1 items-center gap-10 px-6 py-8 lg:grid-cols-[1.15fr_0.85fr] lg:py-0">
             <motion.div
               initial={{ opacity: 0, y: 24 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.7, ease: [0.2, 0.8, 0.2, 1] }}
             >
-              <p className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-cream/60">
-                <span className="h-2 w-2 animate-pulse rounded-full bg-booth" />
+              <p className="font-mono text-xs uppercase tracking-[0.2em] text-cream/60">
                 Booth is open · free · no sign-up
               </p>
 
@@ -156,8 +155,9 @@ export default function Home() {
                   Start the booth <ArrowRight size={18} />
                 </Link>
                 <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-cream/45">
-                  {EFFECTS.length - 1} face effects · {templates.length} frames ·{" "}
-                  {FILTERS.length - 1} filters
+                  <span className="whitespace-nowrap">{EFFECTS.length - 1} face effects</span> ·{" "}
+                  <span className="whitespace-nowrap">{templates.length} frames</span> ·{" "}
+                  <span className="whitespace-nowrap">{FILTERS.length - 1} filters</span>
                 </p>
               </div>
             </motion.div>

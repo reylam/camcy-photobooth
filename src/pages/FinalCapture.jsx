@@ -24,10 +24,20 @@ import {
   CalendarClock,
   Plus,
   Trash2,
+  Hand,
 } from "lucide-react";
+import { motion } from "framer-motion";
 import { useNavigate, useLocation, Navigate } from "react-router-dom";
-import { templates, isVertical } from "../data/templates";
+import { templates, isVertical, isChristmas } from "../data/templates";
 import { loadFilteredImage } from "../utils/filters";
+import {
+  STORY_THEMES,
+  buildStoryImage,
+  isMobile,
+  openInstagramApp,
+  preloadStoryThemes,
+  storyThemeFor,
+} from "../utils/storyImage";
 import {
   STICKERS as STICKER_LIBRARY,
   LOGO_STICKER_ID,
@@ -130,6 +140,14 @@ const getCustomLayout = (layout, count, frameWidth) => {
       height: slotHeight,
     })),
   };
+};
+
+// Width of bold canvas text (Konva's default font), to centre logo + caption together
+let measureCtx = null;
+const measureText = (text, fontSize) => {
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  measureCtx.font = `bold ${fontSize}px Arial`;
+  return measureCtx.measureText(text).width;
 };
 
 const formatAssetName = (id) =>
@@ -328,6 +346,32 @@ function ExtraTextControls({ texts, maxFontSize, onAdd, onUpdate, onRemove }) {
 
 /* ---------- Page ---------- */
 
+// A little looping "drag this photo over there" gesture next to the strip
+function DragHint({ done }) {
+  return (
+    <div className="flex w-full max-w-xs shrink-0 items-center gap-3 rounded-xl border border-cream/10 bg-ink/60 p-3 lg:w-36 lg:flex-col lg:p-4 lg:text-center">
+      <div className="relative h-16 w-12 shrink-0" aria-hidden="true">
+        <div className="absolute inset-x-0 top-0 h-7 rounded border border-dashed border-cream/30" />
+        <div className="absolute inset-x-0 bottom-0 h-7 rounded border border-dashed border-cream/30" />
+        <motion.div
+          className="absolute inset-x-0 top-0 h-7"
+          animate={{ y: [0, 0, 36, 36, 0] }}
+          transition={{ duration: 2.4, times: [0, 0.15, 0.55, 0.8, 1], repeat: Infinity, ease: "easeInOut" }}
+        >
+          <div className="h-full w-full rounded bg-booth/80 shadow-[0_6px_14px_-4px_rgba(0,0,0,0.8)]" />
+          <Hand size={18} className="absolute -bottom-3 -right-3 fill-cream text-ink" />
+        </motion.div>
+      </div>
+      <p className="text-xs leading-snug text-cream/70">
+        <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-cream">
+          {done ? "Swapped!" : "Drag to swap"}
+        </span>
+        Drag a photo onto another one to switch their places.
+      </p>
+    </div>
+  );
+}
+
 export default function FinalCapture() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -354,10 +398,10 @@ export default function FinalCapture() {
   const [frameColor, setFrameColor] = useState("#ffffff");
   const [frameWidth, setFrameWidth] = useState(20);
   const [layout, setLayout] = useState("vertical");
-  const [customText, setCustomText] = useState("camcy photo booth");
+  const [customText, setCustomText] = useState("camcy booth");
   const [customTextPos, setCustomTextPos] = useState(null);
   const [textColor, setTextColor] = useState("#333333");
-  const [textFontSize, setTextFontSize] = useState(20);
+  const [textFontSize, setTextFontSize] = useState(14);
   const [backgroundImage, setBackgroundImage] = useState(null);
   const [stickers, setStickers] = useState([]);
   const [customTexts, setCustomTexts] = useState([]);
@@ -365,9 +409,17 @@ export default function FinalCapture() {
   const [activeAssetIds, setActiveAssetIds] = useState([]);
   const [dateTimeConfig, setDateTimeConfig] = useState(DEFAULT_DATE_TIME);
   const [showLogo, setShowLogo] = useState(true);
+  // photoOrder[slot] = which photo sits in that slot (drag a photo to swap)
+  const [photoOrder, setPhotoOrder] = useState(() =>
+    Array.from({ length: photoCount }, (_, i) => i)
+  );
+  const [dropSlot, setDropSlot] = useState(null);
+  const [hasSwapped, setHasSwapped] = useState(false);
 
   const [showShareOptions, setShowShareOptions] = useState(false);
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState(null); // { text, link? }
+  const [storyTheme, setStoryTheme] = useState(null); // null = match the frame
+  const [sharing, setSharing] = useState(false);
   const [previewBox, setPreviewBox] = useState({ width: 0, height: 0 });
 
   /* ----- Load captured photos (with their filter baked in) ----- */
@@ -513,6 +565,7 @@ export default function FinalCapture() {
       activeAssetIds,
       dateTimeConfig,
       showLogo,
+      photoOrder,
     }),
     [
       frameColor,
@@ -529,6 +582,7 @@ export default function FinalCapture() {
       activeAssetIds,
       dateTimeConfig,
       showLogo,
+      photoOrder,
     ]
   );
   const historyKey = `${mode}:${selectedTemplate?.id ?? ""}`;
@@ -567,6 +621,7 @@ export default function FinalCapture() {
     setActiveAssetIds(s.activeAssetIds);
     setDateTimeConfig(s.dateTimeConfig);
     setShowLogo(s.showLogo);
+    setPhotoOrder(s.photoOrder);
   };
 
   const canUndo = history.key === historyKey && history.index > 0;
@@ -625,6 +680,7 @@ export default function FinalCapture() {
     mode === "template" &&
     selectedTemplate &&
     loadedTemplate?.id === selectedTemplate.id;
+  const canExport = mode !== "template" || templateReady;
   const customLayout = getCustomLayout(layout, photoCount, frameWidth);
 
   const baseSize =
@@ -780,16 +836,94 @@ export default function FinalCapture() {
     link.remove();
   };
 
-  const shareStrip = async (platform) => {
+  const saveBlob = (blob, name) => {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.download = name;
+    link.href = url;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  };
+
+  const activeStoryTheme =
+    storyTheme ?? storyThemeFor(mode === "template" ? selectedTemplate?.id : null);
+  const storyFileName = fileName.replace("camcy-strip-", "camcy-story-");
+
+  // The strip centred on a 1080×1920 Canva story background
+  const makeStory = async () => {
+    const strip = await exportStage((stage) =>
+      stage.toCanvas({ pixelRatio: exportPixelRatio })
+    );
+    return buildStoryImage(strip, activeStoryTheme);
+  };
+
+  const saveStory = async () => {
+    if (!stageRef.current || sharing) return;
+    setSharing(true);
+    try {
+      saveBlob(await makeStory(), storyFileName);
+      setNotice({ text: "Story image saved (1080×1920)." });
+    } catch (error) {
+      console.error(error);
+      setNotice({ text: "Couldn't make the story image. Try again." });
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  // Phones: share sheet → Instagram → Story, with the image already attached.
+  // Otherwise: save the story image and open Instagram to post it from there.
+  const shareToStory = async () => {
+    if (!stageRef.current || sharing) return;
+    setSharing(true);
+    setNotice(null);
+    try {
+      const blob = await makeStory();
+      const file = new File([blob], storyFileName, { type: "image/png" });
+
+      if (isMobile() && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] });
+          return;
+        } catch (err) {
+          if (err.name === "AbortError") return; // closed the share sheet
+          // e.g. the tap "expired" while the image was being made: fall through
+        }
+      }
+
+      saveBlob(blob, storyFileName);
+      if (isMobile()) {
+        const opened = await openInstagramApp();
+        setNotice(
+          opened
+            ? { text: "Story image saved. Pick it from your gallery in Instagram." }
+            : { text: "Story image saved, but the Instagram app didn't open.", link: true }
+        );
+      } else {
+        window.open("https://www.instagram.com/", "_blank", "noopener");
+        setNotice({
+          text: "Story image saved. Instagram only posts stories from the phone app, so send it to your phone or open Camcy there.",
+        });
+      }
+    } catch (error) {
+      console.error(error);
+      setNotice({ text: "Couldn't make the story image. Try again." });
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const shareWhatsApp = async () => {
     if (!stageRef.current) return;
-    setNotice("");
+    setNotice(null);
     const blob = await exportStage((stage) =>
       stage.toBlob({ mimeType: "image/png", pixelRatio: exportPixelRatio })
     );
     const file = new File([blob], fileName, { type: "image/png" });
 
-    // Mobile browsers can hand the image straight to Instagram / WhatsApp.
-    if (navigator.canShare?.({ files: [file] })) {
+    if (isMobile() && navigator.canShare?.({ files: [file] })) {
       try {
         await navigator.share({
           files: [file],
@@ -802,20 +936,16 @@ export default function FinalCapture() {
       }
     }
 
-    // Desktop fallback: download the image, then open the app to attach it.
-    downloadStrip();
-    if (platform === "whatsapp") {
-      window.open(
-        `https://wa.me/?text=${encodeURIComponent(
-          "Check out my photo strip from Camcy Booth! https://camcybooth.vercel.app"
-        )}`,
-        "_blank"
-      );
-      setNotice("Strip downloaded — attach it in the WhatsApp chat.");
-    } else {
-      window.open("https://www.instagram.com/", "_blank");
-      setNotice("Strip downloaded — upload it to your Instagram story or post.");
-    }
+    // Download the image, then open WhatsApp to attach it.
+    saveBlob(blob, fileName);
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(
+        "Check out my photo strip from Camcy Booth! https://camcybooth.vercel.app"
+      )}`,
+      "_blank",
+      "noopener"
+    );
+    setNotice({ text: "Strip downloaded. Attach it in the WhatsApp chat." });
   };
 
   /* ----- Canvas pieces ----- */
@@ -897,25 +1027,109 @@ export default function FinalCapture() {
       />
     ));
 
-  const renderPhoto = (img, slot, index, cornerRadius) => (
-    <KonvaImage
-      key={index}
-      image={img}
-      x={slot.x}
-      y={slot.y}
-      width={slot.width}
-      height={slot.height}
-      crop={coverCrop(img, slot.width, slot.height)}
-      cornerRadius={cornerRadius}
-    />
-  );
+  // Which slot is under the pointer (in strip pixels), or -1
+  const slotUnderPointer = (slots) => {
+    const point = stageRef.current?.getPointerPosition();
+    if (!point) return -1;
+    const x = point.x / scale;
+    const y = point.y / scale;
+    return slots.findIndex(
+      (s, i) =>
+        i < photos.length && x >= s.x && x <= s.x + s.width && y >= s.y && y <= s.y + s.height
+    );
+  };
+
+  const swapPhotos = (a, b) => {
+    setPhotoOrder((order) => {
+      const next = [...order];
+      [next[a], next[b]] = [next[b], next[a]];
+      return next;
+    });
+    setHasSwapped(true);
+  };
+
+  const setCursor = (cursor) => {
+    const container = stageRef.current?.container();
+    if (container) container.style.cursor = cursor;
+  };
+
+  // Photos can be dragged onto another slot to swap places
+  const renderPhotos = (slots, cornerRadius) => {
+    const highlight = dropSlot !== null ? slots[dropSlot] : null;
+    const stroke = Math.max(3, baseSize.width / 160);
+    return (
+      <>
+        {slots.slice(0, photos.length).map((slot, i) => {
+          const img = photos[photoOrder[i]] ?? photos[i];
+          if (!img) return null;
+          return (
+            <KonvaImage
+              key={i}
+              image={img}
+              x={slot.x}
+              y={slot.y}
+              width={slot.width}
+              height={slot.height}
+              crop={coverCrop(img, slot.width, slot.height)}
+              cornerRadius={cornerRadius}
+              draggable={photos.length > 1}
+              onMouseEnter={() => setCursor("grab")}
+              onMouseLeave={() => setCursor("")}
+              onDragStart={(e) => {
+                const node = e.target;
+                node.setAttr("restZ", node.zIndex());
+                node.moveToTop(); // float above the frame while dragging
+                node.opacity(0.85);
+                setCursor("grabbing");
+                setSelectedStickerId(null);
+              }}
+              onDragMove={() => {
+                const target = slotUnderPointer(slots);
+                const next = target >= 0 && target !== i ? target : null;
+                if (next !== dropSlot) setDropSlot(next);
+              }}
+              onDragEnd={(e) => {
+                const node = e.target;
+                const target = slotUnderPointer(slots);
+                node.opacity(1);
+                node.position({ x: slot.x, y: slot.y }); // snap back; the swap re-renders it
+                node.zIndex(node.getAttr("restZ"));
+                setCursor("grab");
+                setDropSlot(null);
+                if (target >= 0 && target !== i) swapPhotos(i, target);
+              }}
+            />
+          );
+        })}
+        <Rect
+          visible={!!highlight}
+          x={highlight?.x ?? 0}
+          y={highlight?.y ?? 0}
+          width={highlight?.width ?? 0}
+          height={highlight?.height ?? 0}
+          stroke="#c8322f"
+          strokeWidth={stroke}
+          dash={[stroke * 3, stroke * 2]}
+          fill="rgba(200, 50, 47, 0.18)"
+          cornerRadius={cornerRadius}
+          listening={false}
+        />
+      </>
+    );
+  };
 
   const renderCustomStrip = () => {
     const { width, height, slots } = customLayout;
     const footerTop = height - frameWidth - PHOTO_GAP - FOOTER_HEIGHT;
+    // Small logo + caption, centred together in the footer
+    const logoSize = Math.round(textFontSize * 1.6);
+    const withLogo = showLogo && logoImage;
+    const logoSpace = withLogo ? logoSize + 8 : 0;
+    const footerLeft = (width - measureText(customText, textFontSize) - logoSpace) / 2;
+    const footerMid = footerTop + PHOTO_GAP + FOOTER_HEIGHT / 2;
     const textPos = customTextPos ?? {
-      x: frameWidth,
-      y: footerTop + PHOTO_GAP + (FOOTER_HEIGHT - textFontSize) / 2,
+      x: footerLeft + logoSpace,
+      y: footerMid - textFontSize / 2,
     };
 
     return (
@@ -931,28 +1145,26 @@ export default function FinalCapture() {
           />
         )}
 
-        {photos.map((img, i) => slots[i] && renderPhoto(img, slots[i], i, 4))}
+        {renderPhotos(slots, 4)}
 
         <Text
           text={customText}
           x={textPos.x}
           y={textPos.y}
-          width={width - frameWidth * 2}
           fontSize={textFontSize}
           fontStyle="bold"
           fill={textColor}
-          align="center"
           draggable
           onDragEnd={(e) => setCustomTextPos({ x: e.target.x(), y: e.target.y() })}
         />
 
-        {showLogo && logoImage && (
+        {withLogo && (
           <KonvaImage
             image={logoImage}
-            x={width - frameWidth - PHOTO_GAP - (FOOTER_HEIGHT - 12)}
-            y={footerTop + PHOTO_GAP + 6}
-            width={FOOTER_HEIGHT - 12}
-            height={FOOTER_HEIGHT - 12}
+            x={footerLeft}
+            y={footerMid - logoSize / 2}
+            width={logoSize}
+            height={logoSize}
           />
         )}
 
@@ -1011,7 +1223,7 @@ export default function FinalCapture() {
           cornerRadius={3}
         />
 
-        {photos.map((img, i) => photoPositions[i] && renderPhoto(img, photoPositions[i], i, 3))}
+        {renderPhotos(photoPositions, 3)}
 
         {loadedTemplate.assets
           .filter((asset) => activeAssetIds.includes(asset.id))
@@ -1087,16 +1299,17 @@ export default function FinalCapture() {
       <div className="relative z-10 mx-auto max-w-7xl px-4 pb-24 sm:px-6">
         <TopBar step={2} />
 
-        <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
           {/* Preview */}
           <main className="self-start lg:sticky lg:top-6 lg:order-2">
-            <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="mb-3 flex flex-wrap items-center gap-1.5 sm:gap-2">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={() => navigate("/cheers", { state: { images: sourceImages } })}
+                aria-label="Retake"
               >
-                <ChevronLeft size={14} /> Retake
+                <ChevronLeft size={14} /> <span className="hidden min-[380px]:inline">Retake</span>
               </Button>
               <Button variant="ghost" size="sm" onClick={undo} disabled={!canUndo} aria-label="Undo">
                 <RotateCcw size={14} />
@@ -1104,38 +1317,70 @@ export default function FinalCapture() {
               <Button variant="ghost" size="sm" onClick={redo} disabled={!canRedo} aria-label="Redo">
                 <RotateCw size={14} />
               </Button>
-              <div className="flex-1" />
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setShowShareOptions((v) => !v)}
+                className="ml-auto"
+                onClick={() => {
+                  preloadStoryThemes();
+                  setShowShareOptions((v) => !v);
+                }}
                 aria-expanded={showShareOptions}
+                aria-label="Share"
               >
-                <Share2 size={14} /> Share
+                <Share2 size={14} /> <span className="hidden sm:inline">Share</span>
               </Button>
-              <Button
-                size="sm"
-                onClick={downloadStrip}
-                disabled={mode === "template" && !templateReady}
-              >
+              <Button size="sm" onClick={downloadStrip} disabled={!canExport}>
                 <Download size={14} /> Download
               </Button>
             </div>
 
             {showShareOptions && (
-              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-cream/10 bg-ink-2 p-2">
-                <Button variant="ghost" size="sm" onClick={() => shareStrip("instagram")}>
-                  <Instagram size={14} /> Instagram
-                </Button>
-                <Button variant="ghost" size="sm" onClick={() => shareStrip("whatsapp")}>
-                  <MessageSquare size={14} /> WhatsApp
-                </Button>
-                {notice && <p className="px-2 text-xs text-cream/60">{notice}</p>}
+              <div className="mb-3 space-y-3 rounded-xl border border-cream/10 bg-ink-2 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button size="sm" onClick={shareToStory} disabled={sharing || !canExport}>
+                    <Instagram size={14} /> {sharing ? "Making story..." : "Instagram Story"}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={saveStory}
+                    disabled={sharing || !canExport}
+                  >
+                    <Download size={14} /> Save story image
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={shareWhatsApp} disabled={!canExport}>
+                    <MessageSquare size={14} /> WhatsApp
+                  </Button>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Label>Story background</Label>
+                  <Segmented
+                    options={STORY_THEMES}
+                    value={activeStoryTheme}
+                    onChange={setStoryTheme}
+                  />
+                </div>
+                {notice && (
+                  <p role="status" className="text-xs text-cream/60">
+                    {notice.text}{" "}
+                    {notice.link && (
+                      <a
+                        href="https://www.instagram.com/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-cream underline underline-offset-2"
+                      >
+                        Open instagram.com
+                      </a>
+                    )}
+                  </p>
+                )}
               </div>
             )}
 
-            <div className="bg-dots flex min-h-[50vh] items-center justify-center rounded-2xl border border-cream/10 bg-ink-2 p-4 sm:p-8">
-              <div ref={previewRef} className="flex w-full justify-center">
+            <div className="bg-dots flex min-h-[50vh] flex-col items-center justify-center gap-4 rounded-2xl border border-cream/10 bg-ink-2 p-4 sm:p-8 lg:flex-row lg:gap-6">
+              <div ref={previewRef} className="flex w-full min-w-0 flex-1 justify-center">
                 {photos && (mode === "custom" || templateReady) ? (
                   <div className="shadow-[0_30px_70px_-25px_rgba(0,0,0,0.95)]">
                     <Stage
@@ -1175,6 +1420,9 @@ export default function FinalCapture() {
                   </p>
                 )}
               </div>
+              {photos?.length > 1 && (mode === "custom" || templateReady) && (
+                <DragHint done={hasSwapped} />
+              )}
             </div>
           </main>
 
@@ -1203,31 +1451,53 @@ export default function FinalCapture() {
                     )}
                   <div
                     className={`grid gap-2 ${
-                      activeOrientation === "vertical" ? "grid-cols-4" : "grid-cols-3"
+                      activeOrientation === "vertical"
+                        ? "grid-cols-3 sm:grid-cols-4"
+                        : "grid-cols-2 sm:grid-cols-3"
                     }`}
                   >
-                    {matchingTemplates.map((template) => (
-                      <button
-                        key={template.id}
-                        onClick={() => selectTemplate(template)}
-                        aria-pressed={selectedTemplate?.id === template.id}
-                        className={`overflow-hidden rounded-lg border text-left transition-colors ${
-                          selectedTemplate?.id === template.id
-                            ? "border-booth ring-1 ring-booth"
-                            : "border-cream/10 hover:border-cream/40"
-                        }`}
-                      >
-                        <div
-                          className={`bg-ink-3 bg-contain bg-center bg-no-repeat ${
-                            activeOrientation === "vertical" ? "aspect-[9/16]" : "aspect-video"
+                    {matchingTemplates.map((template) => {
+                      const selected = selectedTemplate?.id === template.id;
+                      const xmas = isChristmas(template);
+                      return (
+                        <button
+                          key={template.id}
+                          onClick={() => selectTemplate(template)}
+                          aria-pressed={selected}
+                          title={xmas ? `${template.name} · Christmas edition` : template.name}
+                          className={`overflow-hidden rounded-lg border text-left transition-colors ${
+                            xmas ? "bg-linear-to-b from-booth/25 to-booth/5" : ""
+                          } ${
+                            selected
+                              ? "border-booth ring-1 ring-booth"
+                              : xmas
+                                ? "border-booth/45 hover:border-booth"
+                                : "border-cream/10 hover:border-cream/40"
                           }`}
-                          style={{ backgroundImage: `url("${template.image}")` }}
-                        />
-                        <span className="block truncate px-2 py-1.5 text-xs text-cream/80">
-                          {template.name}
-                        </span>
-                      </button>
-                    ))}
+                        >
+                          <div
+                            className={`bg-contain bg-center bg-no-repeat ${
+                              xmas ? "bg-booth/10" : "bg-ink-3"
+                            } ${
+                              activeOrientation === "vertical" ? "aspect-[9/16]" : "aspect-video"
+                            }`}
+                            style={{ backgroundImage: `url("${template.image}")` }}
+                          />
+                          <span
+                            className={`flex items-center gap-1 px-2 py-1.5 text-xs ${
+                              xmas ? "text-cream" : "text-cream/80"
+                            }`}
+                          >
+                            {xmas && (
+                              <span aria-hidden="true" className="shrink-0 text-[10px] text-booth">
+                                ✦
+                              </span>
+                            )}
+                            <span className="truncate">{template.name}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </Panel>
 

@@ -2,6 +2,13 @@
 // 200×200 box; `diecut` adds the white border and shadow.
 import { SANTA_HAT_BODY, PIXEL_SHADES_BODY } from "./faceArt";
 import { diecut, svgUrl, starPoints, sparklePath, HOLLY_LEAF } from "./svg";
+// Illustrated stickers made in Canva (already die-cut, transparent PNG)
+import polarBear from "../assets/stickers/polar_bear.png";
+import penguin from "../assets/stickers/penguin.png";
+import wreath from "../assets/stickers/wreath.png";
+import gingerbreadHouse from "../assets/stickers/gingerbread_house.png";
+import sleigh from "../assets/stickers/sleigh.png";
+import cocoaMug from "../assets/stickers/cocoa.png";
 
 const GOLD = `<linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe08a"/><stop offset="1" stop-color="#d99a1e"/></linearGradient>`;
 
@@ -151,7 +158,14 @@ export const STICKERS = [
   { id: "merry-xmas", label: "Merry Xmas" },
   { id: "tung-tung", label: "Tung tung sahur" },
   { id: "sigma", label: "Sigma" },
-].map((s) => ({ ...s, src: svgUrl(diecut(ART[s.id])) }));
+].map((s) => ({ ...s, src: svgUrl(diecut(ART[s.id])) })).concat([
+  { id: "polar-bear", label: "Polar bear", src: polarBear },
+  { id: "penguin", label: "Penguin", src: penguin },
+  { id: "wreath", label: "Wreath", src: wreath },
+  { id: "gingerbread-house", label: "Gingerbread house", src: gingerbreadHouse },
+  { id: "sleigh", label: "Sleigh", src: sleigh },
+  { id: "cocoa-mug", label: "Cocoa mug", src: cocoaMug },
+]);
 
 // The Camcy logo as a die-cut sticker (built at runtime from /camcy.svg)
 export const LOGO_STICKER_ID = "camcy";

@@ -128,10 +128,11 @@ const snowParticles = (state, count) => {
 };
 
 export const EFFECTS = [
-  { id: "none", label: "None", needsFace: false, draw: () => {} },
+  { id: "none", label: "None", slots: [], needsFace: false, draw: () => {} },
   {
     id: "santa",
     label: "Santa Hat",
+    slots: ["head"],
     icon: "santaHat",
     needsFace: true,
     draw: (ctx, { faces }) => faces.forEach((f) => santaHat(ctx, f)),
@@ -139,6 +140,7 @@ export const EFFECTS = [
   {
     id: "full-santa",
     label: "Full Santa",
+    slots: ["head", "mouth"],
     icon: "beard",
     needsFace: true,
     draw: (ctx, { faces }) =>
@@ -150,6 +152,7 @@ export const EFFECTS = [
   {
     id: "reindeer",
     label: "Reindeer",
+    slots: ["head", "nose"],
     icon: "antlers",
     needsFace: true,
     draw: (ctx, { faces }) =>
@@ -165,6 +168,7 @@ export const EFFECTS = [
   {
     id: "elf",
     label: "Elf",
+    slots: ["head"],
     icon: "elfHat",
     needsFace: true,
     draw: (ctx, { faces }) =>
@@ -175,6 +179,7 @@ export const EFFECTS = [
   {
     id: "holly",
     label: "Holly Crown",
+    slots: ["head"],
     icon: "hollyCrown",
     needsFace: true,
     draw: (ctx, { faces }) =>
@@ -185,6 +190,7 @@ export const EFFECTS = [
   {
     id: "crown",
     label: "Royal",
+    slots: ["head"],
     icon: "crown",
     needsFace: true,
     draw: (ctx, { faces }) =>
@@ -195,6 +201,7 @@ export const EFFECTS = [
   {
     id: "star-glasses",
     label: "Star Shades",
+    slots: ["eyes"],
     icon: "starGlasses",
     needsFace: true,
     draw: (ctx, { faces }) =>
@@ -203,6 +210,7 @@ export const EFFECTS = [
   {
     id: "sigma",
     label: "Sigma",
+    slots: ["eyes"],
     icon: "pixelShades",
     needsFace: true,
     // The shades slide down into place when a face shows up
@@ -224,6 +232,7 @@ export const EFFECTS = [
   {
     id: "puppy",
     label: "Puppy",
+    slots: ["head", "nose", "mouth"],
     icon: "dogNose",
     needsFace: true,
     // Open your mouth to stick the tongue out
@@ -232,16 +241,19 @@ export const EFFECTS = [
         if (f.mouthOpen > 0.06) {
           drawArt(ctx, "tongue", mid(f.upperLip, f.lowerLip, 0.6), f.w * 0.3, f.angle);
         }
-        drawArt(ctx, "dogEar", f.at(f.forehead, -0.46, 0.3), f.w * 0.55, f.angle + 0.3);
-        drawArt(ctx, "dogEar", f.at(f.forehead, 0.46, 0.3), f.w * 0.55, f.angle - 0.3, {
+        // Ears stand up on top of the head and lean slightly outward
+        // (the art leans right, so the left ear is the mirrored one)
+        drawArt(ctx, "dogEar", f.at(f.forehead, -0.32, 0.12), f.w * 0.4, f.angle - 0.38, {
           flip: true,
         });
+        drawArt(ctx, "dogEar", f.at(f.forehead, 0.32, 0.12), f.w * 0.4, f.angle + 0.38);
         drawArt(ctx, "dogNose", f.nose, f.w * 0.36, f.angle);
       }),
   },
   {
     id: "blush",
     label: "Rosy",
+    slots: ["cheeks"],
     icon: "blush",
     needsFace: true,
     draw: (ctx, { faces, time }) =>
@@ -270,6 +282,7 @@ export const EFFECTS = [
   {
     id: "snow-globe",
     label: "Snow Globe",
+    slots: ["snow"],
     icon: "snowflake",
     needsFace: false,
     draw: (ctx, { width, height, time, state }) => {
@@ -305,6 +318,7 @@ export const EFFECTS = [
   {
     id: "lights",
     label: "Twinkle Lights",
+    slots: ["lights"],
     icon: "lights",
     needsFace: false,
     draw: (ctx, { width, height, time }) => {
@@ -352,3 +366,29 @@ export const EFFECTS = [
 ];
 
 export const getEffect = (id) => EFFECTS.find((e) => e.id === id) ?? EFFECTS[0];
+
+// Where each effect sits. Effects can be stacked, but only one per spot:
+// picking a second hat swaps out the first one. Listed in drawing order,
+// so glasses go over a beard and hats go over everything on the face.
+const SLOT_ORDER = ["cheeks", "mouth", "nose", "eyes", "head", "snow", "lights"];
+
+const layerOf = (effect) =>
+  Math.max(-1, ...effect.slots.map((slot) => SLOT_ORDER.indexOf(slot)));
+
+/** Turns an effect on or off, dropping any active effect that would overlap it. */
+export function toggleEffect(activeIds, id) {
+  if (id === "none") return [];
+  if (activeIds.includes(id)) return activeIds.filter((active) => active !== id);
+  const picked = getEffect(id);
+  const kept = activeIds.filter(
+    (active) => !getEffect(active).slots.some((slot) => picked.slots.includes(slot))
+  );
+  return [...kept, id];
+}
+
+/** Active effects in the order they should be drawn. */
+export const effectsToDraw = (activeIds) =>
+  activeIds
+    .map(getEffect)
+    .filter((effect) => effect.id !== "none")
+    .sort((a, b) => layerOf(a) - layerOf(b));

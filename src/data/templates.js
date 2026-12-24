@@ -568,5 +568,9 @@ const classicTemplates = [
 // Canva frames first, then the code-drawn HD frames, then the classic PNG frames
 export const templates = [...canvaTemplates, ...hdTemplates, ...classicTemplates];
 
+// Christmas edition frames get a red card in the frame picker
+export const isChristmas = (template) =>
+  Boolean(template.christmas) || template.id.startsWith("christmas");
+
 export const isVertical = (template) =>
   template.dimensions.height > template.dimensions.width;
