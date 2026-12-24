@@ -96,9 +96,7 @@ export function Credit({ className = "" }) {
         <FiGithub /> reylam
       </a>
       <span>RLS</span>
-      <span className="inline-flex items-center gap-1.5">
-        <span className="h-1.5 w-1.5 rounded-full bg-pine" /> Christmas Edition
-      </span>
+      <span>Christmas Edition</span>
     </footer>
   );
 }

@@ -53,6 +53,7 @@ import {
   TopBar,
 } from "../components/ui";
 import { buttonClass } from "../components/buttonClass";
+import { PHOTO_STYLES, photoStyleSpec, archPath, contrastInk } from "../utils/photoStyles";
 
 const LOGO_URL = "/camcy.svg";
 
@@ -79,6 +80,93 @@ const rasterize = (img, width, height) => {
   canvas.height = height;
   canvas.getContext("2d").drawImage(img, 0, 0, width, height);
   return canvas;
+};
+
+// Colour of one pixel of an image or canvas, as "#rrggbb"
+const sampleColor = (img, x, y) => {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, Math.round(x), Math.round(y), 1, 1, 0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return `#${((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1)}`;
+  } catch {
+    return "#ffffff";
+  }
+};
+
+const NO_PAD = { top: 0, right: 0, bottom: 0, left: 0 };
+
+// Photo numbers drawn over a frame thumbnail (same "contain" fit as the image
+// underneath). Frames whose artwork has no visible slots also get dashed boxes.
+const SlotHint = ({ template }) => {
+  const { width, height } = template.dimensions;
+  const boxes = Boolean(template.slotHint);
+  return (
+    <svg
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 h-full w-full"
+      viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio="xMidYMid meet"
+    >
+      {template.photoPositions.map((slot, i) => {
+        const cx = slot.x + slot.width / 2;
+        const cy = slot.y + slot.height / 2;
+        const size = Math.min(slot.width, slot.height) * (boxes ? 0.32 : 0.22);
+        return (
+          <g key={i}>
+            {boxes ? (
+              <rect
+                x={slot.x}
+                y={slot.y}
+                width={slot.width}
+                height={slot.height}
+                fill="rgba(21, 17, 14, 0.55)"
+                stroke="#f2e8d5"
+                strokeWidth={1.25}
+                strokeDasharray="4 3"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : (
+              <circle cx={cx} cy={cy} r={size * 0.9} fill="rgba(21, 17, 14, 0.72)" />
+            )}
+            <text
+              x={cx}
+              y={cy}
+              fill="#f2e8d5"
+              fontSize={size}
+              fontWeight="600"
+              textAnchor="middle"
+              dominantBaseline="central"
+            >
+              {i + 1}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+// The frame's photo mat colour (sampled once per frame). Frames with only a
+// line around the photo get a paper card instead, as their backgrounds are
+// often patterned and a flat patch would show.
+const PAPER = "#fffdf8";
+const matColors = new Map();
+const matColorOf = (template, image) => {
+  if (!matColors.has(template.id)) {
+    const slot = template.photoPositions[0];
+    const pad = template.slotPad ?? NO_PAD;
+    matColors.set(
+      template.id,
+      // Sample the top mat: side mats can be cut off where photos bleed to the edge
+      pad.top >= 14
+        ? sampleColor(image, slot.x + slot.width / 2, slot.y - pad.top / 2)
+        : PAPER
+    );
+  }
+  return matColors.get(template.id);
 };
 
 const DEFAULT_DATE_TIME = {
@@ -160,6 +248,67 @@ const shallowEqual = (a, b) =>
 
 const INPUT_CLASS =
   "w-full rounded-lg border border-cream/10 bg-ink-3 px-3 py-2 text-sm text-cream outline-none focus:border-cream/40";
+
+// Small two-photo sketch of each photo style for the picker
+function PhotoStyleIcon({ style }) {
+  const photo = "fill-cream/45";
+  const card = "fill-cream";
+  const tape = "fill-booth/80";
+  const stitch = "stroke-cream/70";
+  const shapes = {
+    original: (
+      <>
+        <rect x="9" y="4" width="22" height="14" className={photo} />
+        <rect x="9" y="22" width="22" height="14" className={photo} />
+      </>
+    ),
+    polaroid: (
+      <>
+        <g transform="rotate(-6 20 11)">
+          <rect x="8" y="2" width="24" height="19" rx="1" className={card} />
+          <rect x="10" y="4" width="20" height="12" className={photo} />
+        </g>
+        <g transform="rotate(5 20 30)">
+          <rect x="8" y="21" width="24" height="19" rx="1" className={card} />
+          <rect x="10" y="23" width="20" height="12" className={photo} />
+        </g>
+      </>
+    ),
+    scrapbook: (
+      <>
+        <g transform="rotate(-3 20 11)">
+          <rect x="9" y="4" width="22" height="14" className={photo} />
+          <rect x="6" y="2" width="8" height="3" transform="rotate(-38 10 4)" className={tape} />
+          <rect x="26" y="2" width="8" height="3" transform="rotate(38 30 4)" className={tape} />
+        </g>
+        <g transform="rotate(3 20 29)">
+          <rect x="9" y="22" width="22" height="14" className={photo} />
+          <rect x="6" y="20" width="8" height="3" transform="rotate(-38 10 22)" className={tape} />
+          <rect x="26" y="20" width="8" height="3" transform="rotate(38 30 22)" className={tape} />
+        </g>
+      </>
+    ),
+    arch: (
+      <>
+        <path d="M9 18 V11 A7 7 0 0 1 16 4 H24 A7 7 0 0 1 31 11 V18 Z" className={photo} />
+        <path d="M9 36 V29 A7 7 0 0 1 16 22 H24 A7 7 0 0 1 31 29 V36 Z" className={photo} />
+      </>
+    ),
+    stitched: (
+      <>
+        <rect x="10" y="5" width="20" height="12" rx="3" className={photo} />
+        <rect x="8" y="3" width="24" height="16" rx="4" fill="none" className={stitch} strokeDasharray="2 1.5" />
+        <rect x="10" y="23" width="20" height="12" rx="3" className={photo} />
+        <rect x="8" y="21" width="24" height="16" rx="4" fill="none" className={stitch} strokeDasharray="2 1.5" />
+      </>
+    ),
+  };
+  return (
+    <svg viewBox="0 0 40 40" className="h-10 w-10" aria-hidden="true">
+      {shapes[style]}
+    </svg>
+  );
+}
 
 function Panel({ icon: Icon, title, action, children }) {
   return (
@@ -409,6 +558,7 @@ export default function FinalCapture() {
   const [activeAssetIds, setActiveAssetIds] = useState([]);
   const [dateTimeConfig, setDateTimeConfig] = useState(DEFAULT_DATE_TIME);
   const [showLogo, setShowLogo] = useState(true);
+  const [photoStyle, setPhotoStyle] = useState("original");
   // photoOrder[slot] = which photo sits in that slot (drag a photo to swap)
   const [photoOrder, setPhotoOrder] = useState(() =>
     Array.from({ length: photoCount }, (_, i) => i)
@@ -566,6 +716,7 @@ export default function FinalCapture() {
       dateTimeConfig,
       showLogo,
       photoOrder,
+      photoStyle,
     }),
     [
       frameColor,
@@ -583,6 +734,7 @@ export default function FinalCapture() {
       dateTimeConfig,
       showLogo,
       photoOrder,
+      photoStyle,
     ]
   );
   const historyKey = `${mode}:${selectedTemplate?.id ?? ""}`;
@@ -622,6 +774,7 @@ export default function FinalCapture() {
     setDateTimeConfig(s.dateTimeConfig);
     setShowLogo(s.showLogo);
     setPhotoOrder(s.photoOrder);
+    setPhotoStyle(s.photoStyle);
   };
 
   const canUndo = history.key === historyKey && history.index > 0;
@@ -683,6 +836,9 @@ export default function FinalCapture() {
   const canExport = mode !== "template" || templateReady;
   const customLayout = getCustomLayout(layout, photoCount, frameWidth);
 
+  // Card colour for the arch / stitched photo styles
+  const templateMat = templateReady ? matColorOf(selectedTemplate, loadedTemplate.image) : "#ffffff";
+
   const baseSize =
     mode === "template" && selectedTemplate
       ? selectedTemplate.dimensions
@@ -704,6 +860,7 @@ export default function FinalCapture() {
     setSelectedTemplate(template);
     setMode("template");
     setActiveAssetIds([]);
+    setPhotoStyle(template.photoStyle ?? "original");
     setSelectedStickerId(null);
     setDateTimeConfig((c) => ({
       ...c,
@@ -1054,7 +1211,105 @@ export default function FinalCapture() {
   };
 
   // Photos can be dragged onto another slot to swap places
-  const renderPhotos = (slots, cornerRadius) => {
+  const photoDragProps = (i, slots, rest) => ({
+    draggable: photos.length > 1,
+    onMouseEnter: () => setCursor("grab"),
+    onMouseLeave: () => setCursor(""),
+    onDragStart: (e) => {
+      const node = e.target;
+      node.setAttr("restZ", node.zIndex());
+      node.moveToTop(); // float above the frame while dragging
+      node.opacity(0.85);
+      setCursor("grabbing");
+      setSelectedStickerId(null);
+    },
+    onDragMove: () => {
+      const target = slotUnderPointer(slots);
+      const next = target >= 0 && target !== i ? target : null;
+      if (next !== dropSlot) setDropSlot(next);
+    },
+    onDragEnd: (e) => {
+      const node = e.target;
+      const target = slotUnderPointer(slots);
+      node.opacity(1);
+      node.position(rest); // snap back; the swap re-renders it
+      node.zIndex(node.getAttr("restZ"));
+      setCursor("grab");
+      setDropSlot(null);
+      if (target >= 0 && target !== i) swapPhotos(i, target);
+    },
+  });
+
+  // One photo drawn in the chosen photo style (card, tilt, tape, clip...)
+  const renderStyledPhoto = (img, slot, i, slots, spec, mat) => {
+    const centre = { x: slot.x + slot.width / 2, y: slot.y + slot.height / 2 };
+    const { card, photo, clip, tapes = [], stitch } = spec;
+    const short = Math.min(slot.width, slot.height);
+    return (
+      <Group
+        key={i}
+        x={centre.x}
+        y={centre.y}
+        rotation={spec.rotation}
+        {...photoDragProps(i, slots, centre)}
+      >
+        <Rect
+          x={card.x}
+          y={card.y}
+          width={card.width}
+          height={card.height}
+          fill={card.fill}
+          cornerRadius={card.radius}
+          shadowEnabled={!!card.shadow}
+          shadowColor="#000"
+          shadowBlur={short * 0.05}
+          shadowOffsetY={short * 0.015}
+          shadowOpacity={0.3}
+        />
+        <Group clipFunc={clip ? (ctx) => archPath(ctx, photo, clip.radius) : undefined}>
+          <KonvaImage
+            image={img}
+            x={photo.x}
+            y={photo.y}
+            width={photo.width}
+            height={photo.height}
+            crop={coverCrop(img, photo.width, photo.height)}
+            cornerRadius={photo.radius}
+          />
+        </Group>
+        {stitch && (
+          <Rect
+            x={stitch.x}
+            y={stitch.y}
+            width={stitch.width}
+            height={stitch.height}
+            cornerRadius={stitch.radius}
+            stroke={contrastInk(mat)}
+            strokeWidth={stitch.strokeWidth}
+            dash={[stitch.strokeWidth * 3, stitch.strokeWidth * 2]}
+            listening={false}
+          />
+        )}
+        {tapes.map((t, k) => (
+          <Rect
+            key={k}
+            x={t.x}
+            y={t.y}
+            width={t.width}
+            height={t.height}
+            offsetX={t.width / 2}
+            offsetY={t.height / 2}
+            rotation={t.rotation}
+            fill={t.fill}
+            opacity={0.85}
+            listening={false}
+          />
+        ))}
+      </Group>
+    );
+  };
+
+  const renderPhotos = (slots, cornerRadius, cover = NO_PAD, mat = "#ffffff") => {
     const highlight = dropSlot !== null ? slots[dropSlot] : null;
     const stroke = Math.max(3, baseSize.width / 160);
     return (
@@ -1062,6 +1317,8 @@ export default function FinalCapture() {
         {slots.slice(0, photos.length).map((slot, i) => {
           const img = photos[photoOrder[i]] ?? photos[i];
           if (!img) return null;
+          const spec = photoStyleSpec(photoStyle, slot, i, cover, mat);
+          if (spec) return renderStyledPhoto(img, slot, i, slots, spec, mat);
           return (
             <KonvaImage
               key={i}
@@ -1072,32 +1329,7 @@ export default function FinalCapture() {
               height={slot.height}
               crop={coverCrop(img, slot.width, slot.height)}
               cornerRadius={cornerRadius}
-              draggable={photos.length > 1}
-              onMouseEnter={() => setCursor("grab")}
-              onMouseLeave={() => setCursor("")}
-              onDragStart={(e) => {
-                const node = e.target;
-                node.setAttr("restZ", node.zIndex());
-                node.moveToTop(); // float above the frame while dragging
-                node.opacity(0.85);
-                setCursor("grabbing");
-                setSelectedStickerId(null);
-              }}
-              onDragMove={() => {
-                const target = slotUnderPointer(slots);
-                const next = target >= 0 && target !== i ? target : null;
-                if (next !== dropSlot) setDropSlot(next);
-              }}
-              onDragEnd={(e) => {
-                const node = e.target;
-                const target = slotUnderPointer(slots);
-                node.opacity(1);
-                node.position({ x: slot.x, y: slot.y }); // snap back; the swap re-renders it
-                node.zIndex(node.getAttr("restZ"));
-                setCursor("grab");
-                setDropSlot(null);
-                if (target >= 0 && target !== i) swapPhotos(i, target);
-              }}
+              {...photoDragProps(i, slots, { x: slot.x, y: slot.y })}
             />
           );
         })}
@@ -1145,7 +1377,7 @@ export default function FinalCapture() {
           />
         )}
 
-        {renderPhotos(slots, 4)}
+        {renderPhotos(slots, 4, NO_PAD, frameColor)}
 
         <Text
           text={customText}
@@ -1223,7 +1455,7 @@ export default function FinalCapture() {
           cornerRadius={3}
         />
 
-        {renderPhotos(photoPositions, 3)}
+        {renderPhotos(photoPositions, 3, selectedTemplate.slotPad ?? NO_PAD, templateMat)}
 
         {loadedTemplate.assets
           .filter((asset) => activeAssetIds.includes(asset.id))
@@ -1476,13 +1708,15 @@ export default function FinalCapture() {
                           }`}
                         >
                           <div
-                            className={`bg-contain bg-center bg-no-repeat ${
+                            className={`relative bg-contain bg-center bg-no-repeat ${
                               xmas ? "bg-booth/10" : "bg-ink-3"
                             } ${
                               activeOrientation === "vertical" ? "aspect-[9/16]" : "aspect-video"
                             }`}
                             style={{ backgroundImage: `url("${template.image}")` }}
-                          />
+                          >
+                            <SlotHint template={template} />
+                          </div>
                           <span
                             className={`flex items-center gap-1 px-2 py-1.5 text-xs ${
                               xmas ? "text-cream" : "text-cream/80"
@@ -1621,6 +1855,27 @@ export default function FinalCapture() {
 
               </>
             )}
+
+            <Panel title="Photo style">
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+                {PHOTO_STYLES.map((style) => {
+                  const active = photoStyle === style.value;
+                  return (
+                    <button
+                      key={style.value}
+                      onClick={() => setPhotoStyle(style.value)}
+                      aria-pressed={active}
+                      className={`flex flex-col items-center gap-1 rounded-lg border p-1.5 transition-colors ${
+                        active ? "border-booth bg-booth/15" : "border-cream/10 hover:border-cream/40"
+                      }`}
+                    >
+                      <PhotoStyleIcon style={style.value} />
+                      <span className="text-[11px] text-cream/70">{style.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </Panel>
 
             <Panel
               icon={Smile}

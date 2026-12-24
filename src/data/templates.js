@@ -565,8 +565,13 @@ const classicTemplates = [
   },
 ];
 
-// Canva frames first, then the code-drawn HD frames, then the classic PNG frames
-export const templates = [...canvaTemplates, ...hdTemplates, ...classicTemplates];
+// Canva frames first, then the code-drawn HD frames, then the classic PNG frames.
+// Classic artwork has no visible photo slots, so the picker marks them (`slotHint`).
+export const templates = [
+  ...canvaTemplates,
+  ...hdTemplates,
+  ...classicTemplates.map((template) => ({ ...template, slotHint: true })),
+];
 
 // Christmas edition frames get a red card in the frame picker
 export const isChristmas = (template) =>

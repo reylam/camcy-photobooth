@@ -125,8 +125,12 @@ export default function Cheer() {
     captureRef.current = captureFrame;
   });
 
+  // Ask for Full HD height (1440x1080, 4:3 like the photo slots). Without a size
+  // browsers fall back to 640x480; cameras that can't do it get their closest mode.
   const videoConstraints = useMemo(
     () => ({
+      width: { ideal: 1440 },
+      height: { ideal: 1080 },
       aspectRatio: 4 / 3,
       ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "user" }),
     }),

@@ -207,6 +207,7 @@ const build = (theme, count) => {
     christmas: true,
     dimensions: { width: W, height: H },
     photoPositions: layout.slots,
+    slotPad: { top: MAT, right: MAT, bottom: MAT, left: MAT },
     logo: layout.logo,
     datePosition: layout.date,
     textOptions: [
