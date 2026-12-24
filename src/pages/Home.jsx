@@ -1,26 +1,83 @@
-// eslint-disable-next-line no-unused-vars
 import { motion } from "framer-motion";
-import { FiGithub } from "react-icons/fi";
-import { FaRegLaughSquint, FaTree } from "react-icons/fa";
-import { useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Helmet } from "react-helmet";
-import Snowfall from "react-snowfall";
+import { ArrowRight } from "lucide-react";
+import { templates } from "../data/templates";
+import { FILTERS } from "../utils/filters";
+import { EFFECTS } from "../ar/effects";
+import { Credit, Snow, Wordmark } from "../components/ui";
+import { buttonClass } from "../components/buttonClass";
 
-const marqueeItems = [
-  "CAPTURE THE MOMENT",
-  "MOMENT RIZZ",
-  "SAY TUNG TUNG SAHUR!",
-  "CHRISTMAS EDITION",
-  "EVENT-READY FUN",
-  "SMILE, SNAP & SIGMA",
+const TICKER = [
+  "Capture the moment",
+  "Moment rizz",
+  "Say tung tung sahur!",
+  "Christmas edition",
+  "Event-ready fun",
+  "Smile, snap & sigma",
 ];
 
-export default function Home() {
-  const navigate = useNavigate();
+const STEPS = [
+  {
+    n: "01",
+    title: "Set up",
+    body: "Pick a timer, two to four shots, a face effect like the Santa hat, and a color filter.",
+  },
+  {
+    n: "02",
+    title: "Pose",
+    body: "The countdown runs, the shutter clicks. Don't like a frame? Remove it and shoot again.",
+  },
+  {
+    n: "03",
+    title: "Print",
+    body: "Drop your shots into a frame, add stickers, text and the date, then download the strip.",
+  },
+];
+
+const pct = (value, total) => `${(value / total) * 100}%`;
+
+// A real template from the app with "unexposed" photo slots on top.
+function SampleStrip({ templateId, captions, className, initial, animate }) {
+  const template = templates.find((t) => t.id === templateId);
+  if (!template) return null;
+  const { width, height } = template.dimensions;
 
   return (
+    <motion.figure
+      initial={initial}
+      animate={animate}
+      transition={{ duration: 0.9, ease: [0.2, 0.8, 0.2, 1] }}
+      className={`absolute shadow-[0_30px_60px_-20px_rgba(0,0,0,0.9)] ${className}`}
+      style={{ aspectRatio: `${width} / ${height}` }}
+    >
+      <img
+        src={template.image}
+        alt=""
+        className="absolute inset-0 h-full w-full"
+        draggable={false}
+      />
+      {template.photoPositions.map((slot, i) => (
+        <div
+          key={i}
+          className="absolute flex items-center justify-center bg-ink/90 font-mono text-[9px] uppercase tracking-[0.2em] text-cream/55"
+          style={{
+            left: pct(slot.x, width),
+            top: pct(slot.y, height),
+            width: pct(slot.width, width),
+            height: pct(slot.height, height),
+          }}
+        >
+          {captions[i]}
+        </div>
+      ))}
+    </motion.figure>
+  );
+}
+
+export default function Home() {
+  return (
     <>
-      {/* SEO Meta Tags */}
       <Helmet>
         <title>Camcy Photo Booth | Free Online Photobooth App</title>
         <meta
@@ -31,218 +88,128 @@ export default function Home() {
           name="keywords"
           content="camcy photo booth, photo booth free, simple photobooth, online photobooth, virtual photo booth, webcam fun"
         />
-        <meta
-          property="og:title"
-          content="Camcy Photo Booth | Free Online Photobooth"
-        />
+        <meta property="og:title" content="Camcy Photo Booth | Free Online Photobooth" />
         <meta
           property="og:description"
           content="Create fun photos instantly with our free simple photobooth. Works right in your browser!"
         />
         <meta property="og:url" content="https://camcybooth.vercel.app" />
         <meta property="og:type" content="website" />
-        <meta
-          property="og:image"
-          content="https://camcybooth.vercel.app/preview.jpg"
-        />
         <link rel="canonical" href="https://camcybooth.vercel.app" />
       </Helmet>
 
-      {/* Structured Data */}
-      <script type="application/ld+json">
-        {JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "WebApplication",
-          name: "Camcy Photo Booth",
-          url: "https://camcybooth.vercel.app",
-          description: "Free simple photobooth app that works in your browser",
-          applicationCategory: "PhotographyApplication",
-          operatingSystem: "Web",
-          offers: {
-            "@type": "Offer",
-            price: "0",
-            priceCurrency: "USD",
-          },
-        })}
-      </script>
+      <div className="relative min-h-screen overflow-hidden bg-ink text-cream">
+        <Snow />
 
-      <div className="relative bg-black h-screen w-full overflow-hidden">
-        <Snowfall color="#ffffff" />
-        {/* Top Infinite Marquee */}
-        <div className="absolute top-10 w-full overflow-hidden">
-          <motion.div
-            className="flex whitespace-nowrap"
-            animate={{
-              x: ["0%", "-100%"],
-              transition: {
-                x: { repeat: Infinity, duration: 20, ease: "linear" },
-              },
-            }}
-          >
-            {[...marqueeItems, ...marqueeItems].map((item, i) => (
-              <div key={i} className="inline-block mx-8">
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-600 text-2xl md:text-4xl font-bold tracking-wider">
+        <div className="relative z-10 flex min-h-screen flex-col">
+          {/* Ticker */}
+          <div className="overflow-hidden bg-booth" aria-hidden="true">
+            <div className="flex w-max animate-marquee">
+              {[...TICKER, ...TICKER].map((item, i) => (
+                <span
+                  key={i}
+                  className="flex items-center gap-6 whitespace-nowrap px-3 py-2 font-mono text-xs uppercase tracking-[0.2em]"
+                >
                   {item}
+                  <span className="text-cream/60">✦</span>
                 </span>
-              </div>
-            ))}
-          </motion.div>
-        </div>
-
-        {/* Bottom Infinite Marquee (reverse) */}
-        <div className="absolute bottom-10 w-full overflow-hidden">
-          <motion.div
-            className="flex whitespace-nowrap"
-            animate={{
-              x: ["-100%", "0%"],
-              transition: {
-                x: { repeat: Infinity, duration: 20, ease: "linear" },
-              },
-            }}
-          >
-            {[...marqueeItems, ...marqueeItems].map((item, i) => (
-              <div key={i} className="inline-block mx-8">
-                <span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-400 to-pink-600 text-2xl md:text-4xl font-bold tracking-wider">
-                  {item}
-                </span>
-              </div>
-            ))}
-          </motion.div>
-        </div>
-
-        {/* Main Content */}
-        <div className="h-full flex flex-col items-center justify-center p-4 relative z-10">
-          {/* Welcome Text */}
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="text-gray-400 text-2xl mb-2"
-          >
-            Step into the Booth
-          </motion.div>
-
-          {/* Logo with SEO-friendly H1 */}
-          <motion.div
-            initial={{ opacity: 0, y: -50 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.8, ease: "backOut" }}
-          >
-            <h1 className="text-7xl md:text-9xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 to-blue-600 mb-4">
-              Camcy Booth
-            </h1>
-          </motion.div>
-
-          {/* Action Button */}
-          <motion.div
-            initial={{ scale: 0 }}
-            animate={{ scale: 1 }}
-            transition={{ type: "spring", stiffness: 300, damping: 20 }}
-            whileHover={{ scale: 1.05 }}
-            whileTap={{ scale: 0.95 }}
-            className="relative mt-12"
-          >
-            <button
-              aria-label="Start the free photobooth"
-              onClick={() => navigate("/cheers")}
-              className="relative overflow-hidden group px-16 py-5 rounded-full bg-gradient-to-r from-cyan-500 to-blue-600 text-white font-bold text-xl md:text-2xl shadow-lg z-20"
-            >
-              <span className="relative z-10">Start Free Photobooth</span>
-              <span className="absolute inset-0 bg-gradient-to-r from-blue-600 to-cyan-500 opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-            </button>
-
-            {/* Spinning Glow Border */}
-            <motion.div
-              className="absolute -inset-1 rounded-full bg-gradient-to-r from-cyan-400 to-blue-500 opacity-70 z-10"
-              initial={{ rotate: 0 }}
-              whileHover={{
-                rotate: 360,
-                transition: { duration: 1.5, repeat: Infinity, ease: "linear" },
-              }}
-              style={{ filter: "blur(8px)" }}
-            />
-          </motion.div>
-
-          {/* Hidden SEO Text (for search engines) */}
-          <div className="hidden" aria-hidden="true">
-            <h2>Free Simple Photobooth Online</h2>
-            <p>
-              Camcy Photo Booth is a completely free online photobooth that
-              works in any browser. Create fun photos with your webcam, add
-              virtual effects, and share instantly - no downloads required!
-            </p>
-            <p>
-              Perfect for: virtual parties, online events, wedding photo booths,
-              and social media content creation.
-            </p>
+              ))}
+            </div>
           </div>
 
-          {/* Attribution */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 1.5, duration: 1 }}
-            className="absolute bottom-2 flex items-center gap-2"
-          >
-            <a
-              href="https://github.com/reylam"
-              target="_blank"
-              rel="noopener noreferrer nofollow"
-              className="flex items-center gap-2 group"
+          <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6">
+            <Wordmark />
+            <span className="font-mono text-[11px] uppercase tracking-[0.18em] text-cream/50">
+              Christmas Edition
+            </span>
+          </header>
+
+          {/* Hero */}
+          <main className="mx-auto grid w-full max-w-6xl flex-1 items-center gap-10 px-6 py-8 lg:grid-cols-[1.15fr_0.85fr] lg:py-0">
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.7, ease: [0.2, 0.8, 0.2, 1] }}
             >
-              <div className="relative">
-                <FiGithub className="text-gray-400 group-hover:text-cyan-400 text-xl transition-colors" />
-                <div className="absolute inset-0 rounded-full bg-cyan-400 opacity-0 group-hover:opacity-20 transition-opacity" />
+              <p className="flex items-center gap-2 font-mono text-xs uppercase tracking-[0.2em] text-cream/60">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-booth" />
+                Booth is open · free · no sign-up
+              </p>
+
+              <h1 className="mt-6 font-display text-[clamp(3.25rem,8vw,6.5rem)] font-medium leading-[0.92] tracking-tight">
+                Squeeze in.
+                <br />
+                Say <em className="text-booth">cheese.</em>
+                <br />
+                Keep the strip.
+              </h1>
+
+              <p className="mt-7 max-w-md text-lg leading-relaxed text-cream/70">
+                Camcy Booth is a photobooth that lives in your browser. Let the
+                countdown run, drop your shots into a frame and download the
+                strip. Nothing to install, and your photos never leave your
+                device.
+              </p>
+
+              <div className="mt-10 flex flex-wrap items-center gap-x-6 gap-y-4">
+                <Link to="/cheers" className={buttonClass("primary", "lg")}>
+                  Start the booth <ArrowRight size={18} />
+                </Link>
+                <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-cream/45">
+                  {EFFECTS.length - 1} face effects · {templates.length} frames ·{" "}
+                  {FILTERS.length - 1} filters
+                </p>
               </div>
-              <span className="text-gray-400 group-hover:text-cyan-400 text-sm font-mono transition-colors">
-                reylam
-              </span>
-            </a>
-            <span className="text-gray-600">|</span>
-            <FaRegLaughSquint className="text-gray-400 text-xl" />
-            <span className="text-gray-500 text-sm">RLS</span>
-            <span className="text-gray-600">|</span>
-            <div className="flex items-center gap-1">
-              <FaTree className="text-green-500 text-sm" />
-              <span className="text-green-300 text-sm font-medium">
-                Christmas Edition
-              </span>
-            </div>
-          </motion.div>
-        </div>
+            </motion.div>
 
-        {/* Glow Effects */}
-        <div className="absolute top-1/4 left-1/4 w-64 h-64 rounded-full bg-blue-500 opacity-10 blur-3xl -z-0" />
-        <div className="absolute bottom-1/4 right-1/4 w-64 h-64 rounded-full bg-purple-500 opacity-10 blur-3xl -z-0" />
-
-        {/* Particle Effects */}
-        <div className="absolute inset-0 overflow-hidden">
-          {[...Array(20)].map((_, i) => {
-            const size = Math.random() * 10 + 2;
-            const duration = Math.random() * 10 + 10;
-            return (
-              <motion.div
-                key={i}
-                className="absolute rounded-full bg-white opacity-5"
-                style={{
-                  width: size,
-                  height: size,
-                  top: Math.random() * 100 + "vh",
-                  left: Math.random() * 100 + "vw",
-                }}
-                animate={{
-                  y: [0, -50],
-                  x: [0, 50],
-                  transition: {
-                    duration,
-                    repeat: Infinity,
-                    repeatType: "reverse",
-                    ease: "linear",
-                  },
-                }}
+            {/* Sample strips */}
+            <div className="relative mx-auto h-[520px] w-full max-w-[380px] sm:h-[620px]">
+              <SampleStrip
+                templateId="christmas_4"
+                captions={["01", "02", "03", "04"]}
+                className="left-1/2 top-10 w-[130px] sm:w-[160px]"
+                initial={{ opacity: 0, y: 60, rotate: 0 }}
+                animate={{ opacity: 1, y: 0, rotate: 7 }}
               />
-            );
-          })}
+              <SampleStrip
+                templateId="christmas3"
+                captions={["Smile", "Say cheese", "Tung tung sahur"]}
+                className="left-1/2 top-0 -ml-[135px] w-[135px] sm:-ml-[170px] sm:w-[170px]"
+                initial={{ opacity: 0, y: 40, rotate: 0 }}
+                animate={{ opacity: 1, y: 0, rotate: -4 }}
+              />
+              {/* The logo, slapped on like a sticker */}
+              <motion.img
+                src="/camcy.svg"
+                alt="Camcy Booth logo"
+                draggable={false}
+                initial={{ opacity: 0, scale: 1.6, rotate: 0 }}
+                animate={{ opacity: 1, scale: 1, rotate: -12 }}
+                transition={{ delay: 0.7, type: "spring", stiffness: 260, damping: 16 }}
+                className="absolute left-1/2 top-[52%] -ml-[175px] w-20 rounded-full bg-cream p-2 shadow-[0_10px_24px_-8px_rgba(0,0,0,0.8)] sm:-ml-[215px] sm:w-24"
+              />
+              <p className="absolute bottom-0 left-0 right-0 text-center font-mono text-[10px] uppercase tracking-[0.2em] text-cream/35">
+                fig. 1 — what you walk out with
+              </p>
+            </div>
+          </main>
+
+          {/* How it works */}
+          <section className="mx-auto w-full max-w-6xl px-6 pb-10 pt-12">
+            <ol className="grid gap-px overflow-hidden rounded-2xl border border-cream/10 bg-cream/10 sm:grid-cols-3">
+              {STEPS.map((step) => (
+                <li key={step.n} className="bg-ink p-6">
+                  <span className="font-mono text-xs text-booth">{step.n}</span>
+                  <h2 className="mt-2 font-display text-2xl">{step.title}</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-cream/60">
+                    {step.body}
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <Credit className="mx-auto w-full max-w-6xl px-6 pb-24 sm:pb-8" />
         </div>
       </div>
     </>

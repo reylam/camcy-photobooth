@@ -1,758 +1,535 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Webcam from "react-webcam";
 import {
-  Camera,
-  Timer,
-  Image,
-  Filter,
-  Download,
-  ChevronRight,
   Upload,
   FlipHorizontal,
-  Video,
-  Keyboard,
+  X,
+  ArrowRight,
+  RotateCcw,
+  CameraOff,
+  Loader2,
 } from "lucide-react";
-import { FiGithub } from "react-icons/fi";
-import { FaRegLaughSquint, FaTree } from "react-icons/fa";
 import useSound from "use-sound";
-import shutter from "../assets/shutter.mp3";
-import { HiChevronDoubleRight } from "react-icons/hi";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Helmet } from "react-helmet";
-import Snowfall from "react-snowfall";
+import shutter from "../assets/shutter.mp3";
+import { FILTERS, getFilterCss } from "../utils/filters";
+import { EFFECTS } from "../ar/effects";
+import { useFaceEffects } from "../ar/useFaceEffects";
+import { FACE_ART } from "../art/faceArt";
+import {
+  Button,
+  Credit,
+  Label,
+  Segmented,
+  Snow,
+  TopBar,
+} from "../components/ui";
+
+const TIMER_OPTIONS = [3, 5, 7, 10].map((s) => ({ value: s, label: `${s}s` }));
+const COUNT_VALUES = [2, 3, 4];
+const COUNT_OPTIONS = COUNT_VALUES.map((n) => ({ value: n, label: String(n) }));
+
+const readFile = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+const isSmallDevice = () =>
+  window.innerWidth < 1024 ||
+  /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 export default function Cheer() {
   const navigate = useNavigate();
+  const location = useLocation();
   const webcamRef = useRef(null);
+  const overlayRef = useRef(null);
   const fileInputRef = useRef(null);
-  const [capturedImages, setCapturedImages] = useState([]);
-  const [isCapturing, setIsCapturing] = useState(false);
-  const [delay, setDelay] = useState(3);
-  const [stripCount, setStripCount] = useState(4);
-  const [activeFilter, setActiveFilter] = useState("none");
-  const [currentStep, setCurrentStep] = useState(0);
+
+  // Coming back from the editor keeps the photos you already took.
+  const [shots, setShots] = useState(() => location.state?.images ?? []);
+  const [shotCount, setShotCount] = useState(() => {
+    const n = location.state?.images?.length;
+    return COUNT_VALUES.includes(n) ? n : 4;
+  });
+  const [timer, setTimer] = useState(3);
+  const [filter, setFilter] = useState("none");
+  const [effect, setEffect] = useState("santa");
   const [countdown, setCountdown] = useState(null);
   const [flash, setFlash] = useState(false);
-  const [playShutter] = useSound(shutter);
   const [devices, setDevices] = useState([]);
   const [deviceId, setDeviceId] = useState("");
   const [mirrored, setMirrored] = useState(true);
-  const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showMobileAlert, setShowMobileAlert] = useState(false);
+  const [cameraError, setCameraError] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
+  const [showMobileNote, setShowMobileNote] = useState(isSmallDevice);
+  const [playShutter] = useSound(shutter);
 
-  // Check if mobile/tablet device
+  const isFull = shots.length >= shotCount;
+  const isCounting = countdown !== null;
+  const fxStatus = useFaceEffects(webcamRef, overlayRef, effect);
+
+  const filterRef = useRef(filter);
+  const mirroredRef = useRef(mirrored);
   useEffect(() => {
-    const isMobileDevice = () => {
-      return (
-        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-          navigator.userAgent
-        ) || window.innerWidth < 1024
-      );
-    };
+    filterRef.current = filter;
+    mirroredRef.current = mirrored;
+  }, [filter, mirrored]);
 
-    if (isMobileDevice()) {
-      const timer = setTimeout(() => {
-        setShowMobileAlert(true);
-      }, 1000);
-
-      const hideTimer = setTimeout(() => {
-        setShowMobileAlert(false);
-      }, 7000);
-
-      return () => {
-        clearTimeout(timer);
-        clearTimeout(hideTimer);
-      };
+  // Grab the current video frame with the live effect drawn on top
+  const captureFrame = () => {
+    const video = webcamRef.current?.video;
+    if (!video?.videoWidth) return null;
+    const { videoWidth: w, videoHeight: h } = video;
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (mirroredRef.current) {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
     }
-  }, []);
-
-  const videoConstraints = {
-    aspectRatio: 4 / 3,
-    facingMode: "user",
-    deviceId: deviceId ? { exact: deviceId } : undefined,
+    ctx.drawImage(video, 0, 0, w, h);
+    const overlay = overlayRef.current;
+    if (overlay?.width) ctx.drawImage(overlay, 0, 0, w, h);
+    return canvas.toDataURL("image/jpeg", 0.92);
   };
-
-  const filters = [
-    { name: "none", label: "Normal" },
-    { name: "bw", label: "Black & White" },
-    { name: "vintage", label: "Vintage" },
-    { name: "old-photo", label: "Old Photo" },
-    { name: "amber", label: "Amber" },
-    { name: "nocturne", label: "Nocturne" },
-    { name: "mossy", label: "Mossy" },
-    { name: "dust", label: "Dust" },
-    { name: "soft", label: "Soft" },
-    { name: "instax", label: "Instax" },
-    { name: "dv", label: "DV" },
-    { name: "dv-soft", label: "DV Soft" },
-    { name: "retro-warm", label: "Retro Warm" },
-    { name: "candy-bright", label: "Candy Bright" },
-  ];
-
-  // SEO Metadata
-  const seoData = {
-    title: "Camcy Photo Booth | Free Online Photobooth App",
-    description:
-      "Create fun photo strips with Camcy's free online photobooth. Capture, customize, and share your moments instantly!",
-    keywords:
-      "free photobooth, online camera app, photo strip maker, webcam effects, camcy photo booth",
-  };
-
-  // Handle device enumeration
-  const handleDevices = (mediaDevices) => {
-    const videoDevices = mediaDevices.filter(
-      ({ kind }) => kind === "videoinput"
-    );
-    setDevices(videoDevices);
-    if (videoDevices.length > 0 && !deviceId) {
-      setDeviceId(videoDevices[0].deviceId);
-    }
-  };
-
+  const captureRef = useRef(captureFrame);
   useEffect(() => {
-    navigator.mediaDevices.enumerateDevices().then(handleDevices);
-  }, []);
+    captureRef.current = captureFrame;
+  });
 
-  const capture = () => {
-    if (capturedImages.length >= stripCount) return;
+  const videoConstraints = useMemo(
+    () => ({
+      aspectRatio: 4 / 3,
+      ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: "user" }),
+    }),
+    [deviceId]
+  );
 
-    setIsCapturing(true);
-    setCountdown(delay);
+  const startCapture = () => {
+    if (isFull || isCounting || cameraError || !cameraReady) return;
+    setCountdown(timer);
   };
 
+  const resetShots = () => {
+    setShots([]);
+    setCountdown(null);
+  };
+
+  const removeShot = (index) =>
+    setShots((list) => list.filter((_, i) => i !== index));
+
+  const changeCount = (n) => {
+    setShotCount(n);
+    setShots((list) => list.slice(0, n));
+  };
+
+  // Countdown, then shutter
   useEffect(() => {
     if (countdown === null) return;
-
-    const timer = setTimeout(() => {
-      if (countdown > 0) {
-        setCountdown(countdown - 1);
-      } else {
-        setFlash(true);
-        playShutter();
-
-        setTimeout(() => {
-          const imageSrc = webcamRef.current.getScreenshot();
-          setCapturedImages([
-            ...capturedImages,
-            { src: imageSrc, filter: activeFilter },
-          ]);
-          setCountdown(null);
-          setIsCapturing(false);
-          setFlash(false);
-        }, 100);
-      }
-    }, 1000);
-
-    return () => clearTimeout(timer);
-  }, [countdown, capturedImages, activeFilter]);
-
-  // Keyboard shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Toggle shortcuts info with 'i' key
-      if (e.key === "i") {
-        setShowShortcuts(!showShortcuts);
-      }
-      // Capture with 'c' or volume up key (175)
-      if (e.key === "c" || e.keyCode === 175) {
-        if (!isCapturing && capturedImages.length < stripCount) {
-          capture();
-        }
-      }
-      // Reset with 'r' or volume down key (174)
-      if (e.key === "r" || e.keyCode === 174) {
-        resetSession();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isCapturing, capturedImages, stripCount, showShortcuts]);
-
-  const resetSession = () => {
-    setCapturedImages([]);
-    setCurrentStep(0);
-  };
-
-  const handleFileUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setCapturedImages([
-          ...capturedImages,
-          { src: event.target.result, filter: activeFilter },
-        ]);
-      };
-      reader.readAsDataURL(file);
+    if (countdown > 0) {
+      const timeout = setTimeout(
+        () => setCountdown((c) => (c === null ? null : c - 1)),
+        1000
+      );
+      return () => clearTimeout(timeout);
     }
-  };
 
-  const getFilterClass = (filterName) => {
-    const filterClasses = {
-      bw: "filter grayscale",
-      vintage:
-        "filter brightness-95 contrast-90 sepia-[0.3] saturate-70 hue-rotate-[10deg]",
-      "old-photo": "filter sepia-60 contrast-110 brightness-90 saturate-80",
-      amber: "filter sepia-60 saturate-200 hue-rotate-10 brightness-90",
-      nocturne: "filter brightness-80 contrast-120 saturate-80 hue-rotate-10",
-      mossy: "filter brightness-90 contrast-110 saturate-120 hue-rotate-70",
-      dust: "filter brightness-95 contrast-90 saturate-90",
-      soft: "filter brightness-105 contrast-90 saturate-90 blur-1",
-      instax: "filter brightness-105 contrast-95 saturate-110 hue-rotate-350",
-      dv: "filter brightness-400 contrast-60 saturate-80 sepia",
-      "dv-soft":
-        "filter brightness-110 contrast-90 saturate-80 sepia blur-[2px]",
-      "retro-warm":
-        "filter brightness-100 contrast-85 saturate-70 sepia-[0.15] hue-rotate-[6deg]",
-      "candy-bright":
-        "filter brightness-110 contrast-105 saturate-160 hue-rotate-[330deg]",
+    setCountdown(null);
+    const src = captureRef.current();
+    if (!src) return;
+    playShutter();
+    setFlash(true);
+    setShots((list) => [...list, { src, filter: filterRef.current }]);
+  }, [countdown, playShutter]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timeout = setTimeout(() => setFlash(false), 180);
+    return () => clearTimeout(timeout);
+  }, [flash]);
+
+  // Keyboard: C / Space / selfie-remote volume-up = shoot, R / volume-down = reset
+  const shortcutsRef = useRef({});
+  useEffect(() => {
+    shortcutsRef.current = { startCapture, resetShots };
+  });
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+      const key = e.key.toLowerCase();
+      if (key === "c" || key === " " || e.key === "AudioVolumeUp") {
+        e.preventDefault();
+        shortcutsRef.current.startCapture();
+      } else if (key === "r" || e.key === "AudioVolumeDown") {
+        shortcutsRef.current.resetShots();
+      }
     };
-    return filterClasses[filterName] || "";
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Device labels are only available after camera permission is granted.
+  const handleUserMedia = () => {
+    setCameraError(false);
+    setCameraReady(true);
+    navigator.mediaDevices
+      ?.enumerateDevices()
+      .then((list) => setDevices(list.filter((d) => d.kind === "videoinput")));
   };
 
-  const handleProceedToFinal = () => {
-    navigate("/final", {
-      state: {
-        images: capturedImages,
-        stripCount: stripCount,
-      },
-    });
+  const handleUpload = async (e) => {
+    const files = Array.from(e.target.files ?? []).slice(
+      0,
+      shotCount - shots.length
+    );
+    e.target.value = "";
+    const sources = await Promise.all(files.map(readFile));
+    setShots((list) =>
+      [...list, ...sources.map((src) => ({ src, filter }))].slice(0, shotCount)
+    );
   };
+
+  const goToEditor = () => navigate("/final", { state: { images: shots } });
 
   return (
     <>
-      {/* SEO Meta Tags */}
       <Helmet>
-        <title>{seoData.title}</title>
-        <meta name="description" content={seoData.description} />
-        <meta name="keywords" content={seoData.keywords} />
-        <meta property="og:title" content={seoData.title} />
-        <meta property="og:description" content={seoData.description} />
-        <meta property="og:url" content="https://camcybooth.vercel.app/cheer" />
-        <meta property="og:type" content="website" />
-        <link rel="canonical" href="https://camcybooth.vercel.app/cheer" />
+        <title>Camcy Photo Booth | Free Online Photobooth App</title>
+        <meta
+          name="description"
+          content="Create fun photo strips with Camcy's free online photobooth. Capture, customize, and share your moments instantly!"
+        />
+        <meta
+          name="keywords"
+          content="free photobooth, online camera app, photo strip maker, webcam effects, camcy photo booth"
+        />
+        <meta property="og:url" content="https://camcybooth.vercel.app/cheers" />
+        <link rel="canonical" href="https://camcybooth.vercel.app/cheers" />
       </Helmet>
 
-      {/* Structured Data */}
-      <script type="application/ld+json">
-        {JSON.stringify({
-          "@context": "https://schema.org",
-          "@type": "WebApplication",
-          name: "Camcy Photo Booth",
-          url: "https://camcybooth.vercel.app/cheer",
-          description: "Free online photobooth app for creating photo strips",
-          applicationCategory: "PhotographyApplication",
-          operatingSystem: "Web",
-          offers: {
-            "@type": "Offer",
-            price: "0",
-            priceCurrency: "USD",
-          },
-        })}
-      </script>
+      <div className="relative min-h-screen bg-ink text-cream">
+        <Snow />
 
-      <div className="min-h-screen bg-black text-white relative overflow-hidden">
-        {/* Mobile Alert */}
-        <AnimatePresence>
-          {showMobileAlert && (
-            <motion.div
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              transition={{ duration: 0.3 }}
-              className="fixed top-4 left-0 right-0 z-50 px-4"
-            >
-              <div className="bg-blue-600 text-white p-4 rounded-lg shadow-lg max-w-md mx-auto flex items-start">
-                <div className="flex-1">
-                  <h3 className="font-bold mb-1">For Best Experience</h3>
-                  <p className="text-sm">
-                    We recommend using desktop view for full functionality of
-                    the photo booth.
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowMobileAlert(false)}
-                  className="ml-2 text-white hover:text-blue-200"
-                >
-                  ✕
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <div className="relative z-10 mx-auto max-w-6xl px-4 pb-24 sm:px-6">
+          <TopBar step={1} />
 
-        {/* Animated background elements */}
-        <motion.div
-          className="absolute inset-0 pointer-events-none"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 0.1 }}
-          transition={{ duration: 2 }}
-        >
-          {[...Array(20)].map((_, i) => (
-            <motion.div
-              key={i}
-              className="absolute rounded-full bg-blue-500"
-              style={{
-                width: Math.random() * 100 + 50,
-                height: Math.random() * 100 + 50,
-                left: `${Math.random() * 100}%`,
-                top: `${Math.random() * 100}%`,
-              }}
-              animate={{
-                y: [0, (Math.random() - 0.5) * 100],
-                x: [0, (Math.random() - 0.5) * 100],
-                opacity: [0.1, 0.2, 0.1],
-              }}
-              transition={{
-                duration: Math.random() * 10 + 10,
-                repeat: Infinity,
-                repeatType: "reverse",
-              }}
-            />
-          ))}
-        </motion.div>
-
-        {/* Keyboard shortcuts info modal */}
-        <AnimatePresence>
-          {showShortcuts && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50 p-4"
-              onClick={() => setShowShortcuts(false)}
-            >
+          <AnimatePresence>
+            {cameraReady && fxStatus === "loading" && effect !== "none" && (
               <motion.div
-                initial={{ scale: 0.9, y: 20 }}
-                animate={{ scale: 1, y: 0 }}
-                exit={{ scale: 0.9, y: 20 }}
-                className="bg-gray-900 rounded-xl p-6 max-w-md w-full border border-gray-700 shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-xl font-bold flex items-center gap-2">
-                    <Keyboard size={20} /> Keyboard Shortcuts
-                  </h3>
-                  <button
-                    onClick={() => setShowShortcuts(false)}
-                    className="text-gray-400 hover:text-white"
-                  >
-                    ✕
-                  </button>
-                </div>
-                <div className="space-y-3">
-                  <div className="flex justify-between py-2 border-b border-gray-800">
-                    <span className="text-gray-300">Take Photo</span>
-                    <span className="font-mono bg-gray-800 px-2 py-1 rounded text-sm">
-                      C
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-2 border-b border-gray-800">
-                    <span className="text-gray-300">Reset Session</span>
-                    <span className="font-mono bg-gray-800 px-2 py-1 rounded text-sm">
-                      R
-                    </span>
-                  </div>
-                  <div className="flex justify-between py-2 border-b border-gray-800">
-                    <span className="text-gray-300">Show Shortcuts</span>
-                    <span className="font-mono bg-gray-800 px-2 py-1 rounded text-sm">
-                      I
-                    </span>
-                  </div>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Keyboard shortcut hint button */}
-        <motion.button
-          whileHover={{ scale: 1.05 }}
-          whileTap={{ scale: 0.95 }}
-          onClick={() => setShowShortcuts(true)}
-          className="fixed bottom-26 right-4 z-40 bg-gray-900 bg-opacity-70 p-3 rounded-full border border-gray-700 shadow-lg"
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ delay: 1 }}
-        >
-          <Keyboard size={20} />
-        </motion.button>
-
-        <div className="container mx-auto px-4 py-8 relative z-10">
-          <Snowfall color="#ffffff" />
-          <motion.div
-            initial={{ opacity: 0, y: -40 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{
-              type: "spring",
-              stiffness: 100,
-              damping: 10,
-            }}
-            className="text-center mb-12"
-          >
-            <h1 className="text-5xl font-bold mb-2 bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent">
-              Camcy Booth
-            </h1>
-            <p className="text-gray-400">
-              Create your photo sigma strip, in your area!
-            </p>
-          </motion.div>
-
-          {/* Hidden SEO Text (for search engines) */}
-          <div className="hidden" aria-hidden="true">
-            <h2>Free Online Photobooth App</h2>
-            <p>
-              Camcy Photo Booth is a completely free online photobooth that
-              works in any browser. Create fun photo strips with your webcam,
-              add virtual effects, and share instantly - no downloads required!
-            </p>
-            <p>
-              Features: multiple photo layouts, countdown timer, various
-              filters, and instant sharing.
-            </p>
-          </div>
-
-          <div className="flex flex-col lg:flex-row gap-8">
-            {/* Left side - Webcam and Controls */}
-            <div className="flex-1">
-              {/* Controls above camera */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
+                role="status"
+                initial={{ opacity: 0, y: -12 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2 }}
-                className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6"
+                exit={{ opacity: 0, y: -12 }}
+                className="fixed left-1/2 top-4 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full border border-cream/15 bg-ink-2/95 py-2 pl-3 pr-4 text-sm shadow-[0_12px_30px_-10px_rgba(0,0,0,0.8)] backdrop-blur"
               >
-                <div className="space-y-1">
-                  <label className="flex items-center gap-2 text-sm font-medium text-gray-300">
-                    <Timer size={16} /> Timer:
-                  </label>
-                  <select
-                    value={delay}
-                    onChange={(e) => setDelay(parseInt(e.target.value))}
-                    className="w-full bg-gray-800 border border-gray-700 text-white p-2 rounded-lg text-sm focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
-                  >
-                    {[3, 5, 7, 10].map((sec) => (
-                      <option key={sec} value={sec}>
-                        {sec} seconds
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="flex items-center gap-2 text-sm font-medium text-gray-300">
-                    <Image size={16} /> Photos:
-                  </label>
-                  <select
-                    value={stripCount}
-                    onChange={(e) => {
-                      const newCount = parseInt(e.target.value);
-                      setStripCount(newCount);
-                      // Trim images if reducing count
-                      if (capturedImages.length > newCount) {
-                        setCapturedImages(capturedImages.slice(0, newCount));
-                      }
-                    }}
-                    className="w-full bg-gray-800 border border-gray-700 text-white p-2 rounded-lg text-sm focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
-                  >
-                    {[2, 3, 4].map((count) => (
-                      <option key={count} value={count}>
-                        {count} photos
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="flex items-center gap-2 text-sm font-medium text-gray-300">
-                    <Filter size={16} /> Filter:
-                  </label>
-                  <select
-                    value={activeFilter}
-                    onChange={(e) => setActiveFilter(e.target.value)}
-                    className="w-full bg-gray-800 border border-gray-700 text-white p-2 rounded-lg text-sm focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
-                  >
-                    {filters.map((filter) => (
-                      <option key={filter.name} value={filter.name}>
-                        {filter.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <Loader2 size={16} className="animate-spin text-booth" />
+                <span>
+                  Loading face effects
+                  <span className="text-cream/50"> · you can already shoot</span>
+                </span>
               </motion.div>
+            )}
+          </AnimatePresence>
 
-              {/* Additional camera controls */}
-              <div className="flex gap-4 mb-4">
-                {devices.length > 1 && (
-                  <div className="flex-1 space-y-1">
-                    <label className="flex items-center gap-2 text-sm font-medium text-gray-300">
-                      <Video size={16} /> Camera:
-                    </label>
+          {showMobileNote && (
+            <div className="mb-5 flex items-start gap-3 rounded-xl border border-cream/15 bg-ink-2 p-3 text-sm text-cream/80 lg:hidden">
+              <p className="flex-1">
+                Works on phones too, but a laptop webcam gives the best strips.
+              </p>
+              <button
+                onClick={() => setShowMobileNote(false)}
+                aria-label="Dismiss"
+                className="text-cream/60 hover:text-cream"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_280px]">
+            {/* Camera */}
+            <section>
+              <div className="mb-5 flex flex-wrap items-end gap-x-8 gap-y-4">
+                <div className="flex flex-col gap-2">
+                  <Label>Timer</Label>
+                  <Segmented
+                    options={TIMER_OPTIONS}
+                    value={timer}
+                    onChange={setTimer}
+                    disabled={isCounting}
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label>Shots</Label>
+                  <Segmented
+                    options={COUNT_OPTIONS}
+                    value={shotCount}
+                    onChange={changeCount}
+                    disabled={isCounting}
+                  />
+                </div>
+                <div className="flex items-center gap-2 sm:ml-auto">
+                  {devices.length > 1 && (
                     <select
                       value={deviceId}
                       onChange={(e) => setDeviceId(e.target.value)}
-                      className="w-full bg-gray-800 border border-gray-700 text-white p-2 rounded-lg text-sm focus:ring-2 focus:ring-cyan-500 focus:border-transparent"
+                      className="max-w-[180px] rounded-full border border-cream/15 bg-ink-2 px-3 py-2 text-sm"
                     >
-                      {devices.map((device, index) => (
+                      <option value="">Default camera</option>
+                      {devices.map((device, i) => (
                         <option key={device.deviceId} value={device.deviceId}>
-                          {device.label || `Camera ${index + 1}`}
+                          {device.label || `Camera ${i + 1}`}
                         </option>
                       ))}
                     </select>
-                  </div>
-                )}
-
-                <div className="flex items-end">
-                  <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={() => setMirrored(!mirrored)}
-                    className={`flex items-center gap-2 px-4 py-2 ${
-                      mirrored ? "bg-cyan-600" : "bg-gray-800"
-                    } rounded-lg text-sm`}
+                  )}
+                  <Button
+                    variant={mirrored ? "light" : "ghost"}
+                    size="sm"
+                    onClick={() => setMirrored((m) => !m)}
+                    aria-pressed={mirrored}
                   >
-                    <FlipHorizontal size={16} />
-                    Mirror
-                  </motion.button>
+                    <FlipHorizontal size={14} /> Mirror
+                  </Button>
                 </div>
               </div>
 
-              {/* Camera */}
-              <div
-                className="relative bg-gray-900 rounded-xl overflow-hidden border border-gray-800 shadow-lg"
-                style={{
-                  aspectRatio: "4/3",
-                  width: "100%",
-                }}
-              >
-                {currentStep === 0 ? (
-                  <>
+              <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border border-cream/10 bg-ink-2">
+                {cameraError ? (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center text-cream/70">
+                    <CameraOff size={32} />
+                    <p className="font-display text-2xl text-cream">
+                      No camera, no problem.
+                    </p>
+                    <p className="max-w-sm text-sm">
+                      Allow camera access in your browser and reload, or upload
+                      photos instead.
+                    </p>
+                  </div>
+                ) : (
+                  // The color filter covers the video and the effect layer,
+                  // exactly like the baked photo will look.
+                  <div
+                    className="absolute inset-0"
+                    style={{ filter: getFilterCss(filter) }}
+                  >
                     <Webcam
-                      audio={false}
                       ref={webcamRef}
-                      screenshotFormat="image/jpeg"
+                      audio={false}
                       videoConstraints={videoConstraints}
                       mirrored={mirrored}
-                      className={`w-full h-auto transition-all duration-300 ${getFilterClass(
-                        activeFilter
-                      )} ${flash ? "brightness-150" : ""}`}
+                      onUserMedia={handleUserMedia}
+                      onUserMediaError={() => setCameraError(true)}
+                      className="h-full w-full object-cover"
                     />
-                    {countdown !== null && (
-                      <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        className="absolute inset-0 flex items-center justify-center bg-opacity-30"
+                    <canvas
+                      ref={overlayRef}
+                      className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                      style={{ transform: mirrored ? "scaleX(-1)" : undefined }}
+                    />
+                  </div>
+                )}
+
+                {!cameraReady && !cameraError && (
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-ink-2 p-6 text-center">
+                    <Loader2 size={28} className="animate-spin text-booth" />
+                    <p className="font-display text-2xl">Waking up the camera...</p>
+                    <p className="max-w-xs text-sm text-cream/60">
+                      If your browser asks, allow camera access.
+                    </p>
+                  </div>
+                )}
+                {fxStatus === "error" && (
+                  <span className="absolute bottom-3 left-3 rounded-full bg-booth/90 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.15em] text-cream">
+                    Face effects unavailable
+                  </span>
+                )}
+
+                <span className="absolute left-3 top-3 rounded-full bg-ink/70 px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.15em] text-cream/80">
+                  {isFull
+                    ? "All shots taken"
+                    : `Shot ${shots.length + 1} of ${shotCount}`}
+                </span>
+
+                <AnimatePresence mode="wait">
+                  {isCounting && countdown > 0 && (
+                    <motion.span
+                      key={countdown}
+                      initial={{ scale: 1.4, opacity: 0 }}
+                      animate={{ scale: 1, opacity: 1 }}
+                      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                      className="absolute inset-0 flex items-center justify-center font-display text-[9rem] leading-none text-cream drop-shadow-[0_4px_24px_rgba(0,0,0,0.6)] sm:text-[12rem]"
+                    >
+                      {countdown}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+
+                <div
+                  className={`pointer-events-none absolute inset-0 bg-white transition-opacity ${
+                    flash ? "opacity-90 duration-0" : "opacity-0 duration-300"
+                  }`}
+                />
+              </div>
+
+              <div className="mt-5">
+                <Label>Effects</Label>
+                <div className="mt-2 flex gap-2 overflow-x-auto pb-1 pr-10 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)]">
+                  {EFFECTS.map((fx) => (
+                    <button
+                      key={fx.id}
+                      onClick={() => setEffect(fx.id)}
+                      aria-pressed={effect === fx.id}
+                      className={`flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-3 text-sm transition-colors ${
+                        effect === fx.id
+                          ? "border-cream bg-cream text-ink"
+                          : "border-cream/15 text-cream/70 hover:border-cream/40 hover:text-cream"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-8 w-8 items-center justify-center rounded-full ${
+                          effect === fx.id ? "bg-ink/10" : "bg-cream/10"
+                        }`}
                       >
-                        <motion.div
-                          key={countdown}
-                          initial={{ scale: 0.5, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          exit={{ scale: 1.5, opacity: 0 }}
-                          transition={{ type: "spring", stiffness: 500 }}
-                          className="text-9xl font-bold text-white drop-shadow-lg"
-                        >
-                          {countdown}
-                        </motion.div>
-                      </motion.div>
-                    )}
-                  </>
-                ) : (
-                  <div className="p-8 text-center h-full flex flex-col items-center justify-center min-h-[480px]">
-                    <motion.h2
-                      initial={{ opacity: 0, y: 20 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      className="text-2xl mb-6 font-bold bg-gradient-to-r from-cyan-400 to-blue-500 bg-clip-text text-transparent"
-                    >
-                      Your photos are ready!
-                    </motion.h2>
-                    <p className="text-gray-400 mb-6">
-                      {capturedImages.length} photos captured
-                    </p>
-                  </div>
-                )}
+                        {fx.icon ? (
+                          <img src={FACE_ART[fx.icon].src} alt="" className="h-6 w-6 object-contain" />
+                        ) : (
+                          <X size={14} />
+                        )}
+                      </span>
+                      {fx.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="mt-6 flex justify-center gap-4">
-                {currentStep === 0 && (
-                  <>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={() => fileInputRef.current.click()}
-                      className="flex items-center gap-2 px-6 py-3 bg-gray-800 rounded-full font-medium hover:bg-gray-700 transition border border-gray-700"
+              <div className="mt-4">
+                <Label>Color</Label>
+                <div className="mt-2 flex gap-2 overflow-x-auto pb-1 pr-10 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)]">
+                  {FILTERS.map((f) => (
+                    <button
+                      key={f.name}
+                      onClick={() => setFilter(f.name)}
+                      aria-pressed={filter === f.name}
+                      className={`shrink-0 rounded-full border px-3 py-1.5 text-sm transition-colors ${
+                        filter === f.name
+                          ? "border-cream bg-cream text-ink"
+                          : "border-cream/15 text-cream/70 hover:border-cream/40 hover:text-cream"
+                      }`}
                     >
-                      <Upload size={18} /> Upload Photo
-                    </motion.button>
-                    <input
-                      type="file"
-                      ref={fileInputRef}
-                      onChange={handleFileUpload}
-                      accept="image/*"
-                      className="hidden"
-                    />
-                  </>
-                )}
-
-                {currentStep === 0 ? (
-                  <motion.button
-                    whileHover={{ scale: 1.05 }}
-                    whileTap={{ scale: 0.95 }}
-                    onClick={
-                      capturedImages.length >= stripCount
-                        ? () => setCurrentStep(1)
-                        : capture
-                    }
-                    disabled={isCapturing}
-                    className={`flex items-center gap-2 px-8 py-3 rounded-full font-bold transition-all ${
-                      capturedImages.length >= stripCount
-                        ? "bg-gradient-to-r from-blue-600 to-cyan-500 hover:opacity-90 shadow-lg"
-                        : "bg-gradient-to-r from-cyan-500 to-blue-600 hover:opacity-90 shadow-lg"
-                    }`}
-                  >
-                    {capturedImages.length >= stripCount ? (
-                      <>
-                        Next <ChevronRight size={20} />
-                      </>
-                    ) : (
-                      <>
-                        <Camera size={20} /> Take Photo ({capturedImages.length}
-                        /{stripCount})
-                      </>
-                    )}
-                  </motion.button>
-                ) : (
-                  <div className="flex gap-4">
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={resetSession}
-                      className="flex items-center gap-2 px-8 py-3 bg-gradient-to-r from-cyan-500 to-blue-600 rounded-full font-bold hover:opacity-90 transition shadow-lg"
-                    >
-                      <Camera size={20} /> New Session
-                    </motion.button>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.95 }}
-                      onClick={handleProceedToFinal}
-                      className="flex items-center gap-2 px-8 py-3 bg-gradient-to-l from-cyan-700 to-blue-600 rounded-full font-bold hover:opacity-90 transition shadow-lg"
-                    >
-                      Customize Strip <HiChevronDoubleRight />
-                    </motion.button>
-                  </div>
-                )}
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
 
-            {/* Right side - Preview */}
-            <div className="flex-1">
-              <motion.div
-                initial={{ opacity: 0, x: 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.4 }}
-                className="bg-gray-900 p-6 rounded-xl border border-gray-800 shadow-lg"
-              >
-                <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
-                  <Image size={20} /> Photo Strip Preview
-                </h2>
+              <div className="mt-8 flex items-center justify-between gap-4">
+                <Button
+                  variant="ghost"
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={isFull || isCounting}
+                >
+                  <Upload size={16} />
+                  <span className="hidden sm:inline">Upload</span>
+                </Button>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleUpload}
+                  className="hidden"
+                />
 
-                {capturedImages.length > 0 ? (
-                  <div
-                    id="photo-strip"
-                    className={`grid gap-4 ${
-                      stripCount <= 3 ? "grid-cols-1" : "grid-cols-2"
-                    }`}
+                {isFull ? (
+                  <Button size="lg" onClick={goToEditor}>
+                    Make my strip <ArrowRight size={18} />
+                  </Button>
+                ) : (
+                  <button
+                    onClick={startCapture}
+                    disabled={isCounting || cameraError || !cameraReady}
+                    aria-label="Take photo"
+                    className="group h-20 w-20 rounded-full border-4 border-cream/80 p-1.5 transition-transform active:scale-95 disabled:opacity-50"
                   >
-                    <AnimatePresence>
-                      {capturedImages.map((img, index) => (
-                        <motion.div
-                          key={index}
-                          className="relative overflow-hidden rounded-lg"
-                          style={{ aspectRatio: "4/3" }}
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          exit={{ opacity: 0, scale: 0.8 }}
-                          transition={{
-                            type: "spring",
-                            stiffness: 300,
-                            damping: 20,
-                            delay: index * 0.1,
-                          }}
-                          layout
-                        >
-                          <img
-                            src={img.src}
-                            alt={`Capture ${index + 1}`}
-                            className={`w-full h-auto ${getFilterClass(
-                              img.filter
-                            )} transition-all duration-300`}
-                          />
-                          <div className="absolute bottom-2 right-2 bg-black bg-opacity-70 text-white px-2 py-1 rounded-full text-xs font-medium">
-                            {index + 1}/{stripCount}
+                    <span className="block h-full w-full rounded-full bg-booth transition-colors group-hover:bg-booth-dark" />
+                  </button>
+                )}
+
+                <Button
+                  variant="ghost"
+                  onClick={resetShots}
+                  disabled={shots.length === 0 || isCounting}
+                >
+                  <RotateCcw size={16} />
+                  <span className="hidden sm:inline">Reset</span>
+                </Button>
+              </div>
+              <p className="mt-4 hidden text-center font-mono text-[11px] uppercase tracking-[0.18em] text-cream/35 sm:block">
+                Space or C to shoot · R to reset
+              </p>
+            </section>
+
+            {/* Strip preview */}
+            <aside className="self-start lg:sticky lg:top-6">
+              <div className="mb-3 flex items-baseline justify-between">
+                <Label>Your strip</Label>
+                <span className="font-mono text-xs text-cream/60">
+                  {shots.length}/{shotCount}
+                </span>
+              </div>
+              <div className="mx-auto w-full max-w-[240px] rotate-[1.5deg] bg-cream p-3 pb-4 shadow-[0_24px_60px_-20px_rgba(0,0,0,0.9)]">
+                <div className="space-y-3">
+                  {Array.from({ length: shotCount }, (_, i) => {
+                    const shot = shots[i];
+                    return (
+                      <div
+                        key={i}
+                        className="group relative aspect-[4/3] overflow-hidden bg-ink"
+                      >
+                        {shot ? (
+                          <>
+                            <img
+                              src={shot.src}
+                              alt={`Shot ${i + 1}`}
+                              className="h-full w-full object-cover"
+                              style={{ filter: getFilterCss(shot.filter) }}
+                            />
+                            <button
+                              onClick={() => removeShot(i)}
+                              disabled={isCounting}
+                              aria-label={`Remove shot ${i + 1}`}
+                              className="absolute right-1.5 top-1.5 rounded-full bg-ink/80 p-1 text-cream opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
+                            >
+                              <X size={14} />
+                            </button>
+                          </>
+                        ) : (
+                          <div className="flex h-full items-center justify-center font-mono text-xs text-cream/30">
+                            {String(i + 1).padStart(2, "0")}
                           </div>
-                        </motion.div>
-                      ))}
-                    </AnimatePresence>
-                  </div>
-                ) : (
-                  <motion.div
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    className="bg-gray-800 rounded-lg h-64 flex flex-col items-center justify-center text-gray-400"
-                  >
-                    <Image size={48} className="mb-4 opacity-30" />
-                    <p className="text-center max-w-xs">
-                      Your captured photos will appear here
-                    </p>
-                  </motion.div>
-                )}
-              </motion.div>
-            </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="mt-3 flex items-center justify-center gap-2 font-display italic text-ink/60">
+                  <img src="/camcy.svg" alt="" className="h-6 w-6" />
+                  camcy booth
+                </p>
+              </div>
+            </aside>
           </div>
-        </div>
 
-        {/* Footer dengan tema Natal */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 1.5, duration: 1 }}
-          className="p-2 flex items-center justify-center gap-4"
-        >
-          <a
-            href="https://github.com/reylam"
-            target="_blank"
-            rel="noopener noreferrer nofollow"
-            className="flex items-center gap-2 group"
-          >
-            <motion.div
-              whileHover={{ scale: 1.1 }}
-              whileTap={{ scale: 0.9 }}
-              className="relative"
-            >
-              <FiGithub className="text-gray-400 group-hover:text-cyan-400 text-xl transition-colors" />
-              <div className="absolute inset-0 rounded-full bg-cyan-400 opacity-0 group-hover:opacity-20 transition-opacity" />
-            </motion.div>
-            <span className="text-gray-400 group-hover:text-cyan-400 text-sm font-mono transition-colors">
-              reylam
-            </span>
-          </a>
-          <span className="text-gray-600">|</span>
-          <motion.div
-            whileHover={{ rotate: 15 }}
-            className="flex items-center gap-1"
-          >
-            <FaRegLaughSquint className="text-gray-400 text-xl" />
-            <span className="text-gray-500 text-sm">RLS</span>
-          </motion.div>
-          <span className="text-gray-600">|</span>
-          <div className="flex items-center gap-2">
-            <FaTree className="text-green-500 text-sm" />
-            <span className="text-green-300 text-sm font-medium">
-              Christmas Edition
-            </span>
-          </div>
-        </motion.div>
+          <Credit className="mt-16" />
+        </div>
       </div>
     </>
   );

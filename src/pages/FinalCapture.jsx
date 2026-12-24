@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import {
   Stage,
   Layer,
@@ -6,6 +6,7 @@ import {
   Rect,
   Text,
   Group,
+  Transformer,
 } from "react-konva";
 import {
   Download,
@@ -20,2206 +21,1319 @@ import {
   Instagram,
   MessageSquare,
   X,
-  Eye,
-  EyeOff,
+  CalendarClock,
+  Plus,
+  Trash2,
 } from "lucide-react";
-import { useNavigate, useLocation } from "react-router-dom";
-import Snowfall from "react-snowfall";
+import { useNavigate, useLocation, Navigate } from "react-router-dom";
+import { templates, isVertical } from "../data/templates";
+import { loadFilteredImage } from "../utils/filters";
+import {
+  STICKERS as STICKER_LIBRARY,
+  LOGO_STICKER_ID,
+  loadLogoStickerSrc,
+} from "../art/stickers";
+import {
+  Button,
+  Credit,
+  Label,
+  Logo,
+  Segmented,
+  Snow,
+  TopBar,
+} from "../components/ui";
+import { buttonClass } from "../components/buttonClass";
 
-// Import template images
-import colorfullStrip from "../assets/strip/colorfull.png";
-import cuteStrip from "../assets/strip/cute.png";
-import halloweenStrip from "../assets/strip/halloween.png";
-import spaceStrip from "../assets/strip/space.png";
-import night from "../assets/strip/night.png";
-import racingSport from "../assets/strip/racing_sport.png";
-import onepiece from "../assets/strip/one-piece.png";
-import gamePixel from "../assets/strip/game_pixel.png";
-import coboy from "../assets/strip/coboy.png";
-import rrq from "../assets/strip/rrq.png";
-import christmas4 from "../assets/strip/christmas_4.png";
-import christmas3 from "../assets/strip/christmas_3.png";
-import christmas2 from "../assets/strip/christmas_2.png";
+const LOGO_URL = "/camcy.svg";
 
-// Import template assets
-import halloweenCat from "../assets/strip/halloween_assets/cat.png";
-import halloweenSign from "../assets/strip/halloween_assets/sign.png";
-import halloweenCatWall from "../assets/strip/halloween_assets/cat_wall.png";
+// Custom strip geometry (in strip pixels)
+const STRIP_SHORT_SIDE = 400;
+const PHOTO_GAP = 20;
+const FOOTER_HEIGHT = 56;
+const PHOTO_ASPECT = 4 / 3;
+const MAX_HISTORY = 50;
+const HD_WIDTH = 1600; // frames at least this wide export at 1×, smaller ones at 2×
 
-import cuteCatMellow from "../assets/strip/cute/cat_mellow.png";
-import cuteKiyowo from "../assets/strip/cute/kiyowoo.png";
+const loadImage = (src) =>
+  new Promise((resolve) => {
+    const img = new window.Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
 
-import colorfulChatLeft from "../assets/strip/colorful/chat_left.png";
-import colorfulChatRight from "../assets/strip/colorful/chat_right.png";
+// SVG frames are rasterized once so Konva doesn't re-render the vector on every draw
+const rasterize = (img, width, height) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+  return canvas;
+};
 
-import spaceAstronot from "../assets/strip/space/astronot_dab.png";
-import spaceMeteor from "../assets/strip/space/meteor_duar.png";
+const DEFAULT_DATE_TIME = {
+  show: true,
+  position: { x: 10, y: 10 },
+  dateFontSize: 12,
+  timeFontSize: 16,
+  backgroundColor: "#15110e",
+  backgroundOpacity: 0.85,
+  textColor: "#f2e8d5",
+  cornerRadius: 6,
+  padding: 10,
+  width: 180,
+};
 
-import pirateLuffy from "../assets/strip/pirate/d-luffy.png";
-import pirateDevilFruit from "../assets/strip/pirate/devil_fruit.png";
-import pirateLuffyHat from "../assets/strip/pirate/luffy_hat.png";
+// Crop rect that makes an image fill a box without stretching (CSS object-fit: cover)
+const coverCrop = (img, boxWidth, boxHeight) => {
+  const imgWidth = img.naturalWidth || img.width;
+  const imgHeight = img.naturalHeight || img.height;
+  const boxRatio = boxWidth / boxHeight;
+  if (imgWidth / imgHeight > boxRatio) {
+    const width = imgHeight * boxRatio;
+    return { x: (imgWidth - width) / 2, y: 0, width, height: imgHeight };
+  }
+  const height = imgWidth / boxRatio;
+  return { x: 0, y: (imgHeight - height) / 2, width: imgWidth, height };
+};
 
-import gamePixelSign from "../assets/strip/game_pixel/sign_pixel.png";
-import gamePixelStar from "../assets/strip/game_pixel/star.png";
+// Photo slots for the custom strip. The strip grows with the photo count so
+// photos are never squashed or overlapping.
+const getCustomLayout = (layout, count, frameWidth) => {
+  const inset = frameWidth + PHOTO_GAP;
 
-import coboyMoneyBar from "../assets/strip/coboy/money_bar.png";
-import coboyHorse from "../assets/strip/coboy/horse.png";
-import coboySaloonSign from "../assets/strip/coboy/saloon_sign.png";
-import coboyGate from "../assets/strip/coboy/gate.png";
+  if (layout === "horizontal") {
+    const slotHeight = STRIP_SHORT_SIDE - inset * 2 - FOOTER_HEIGHT;
+    const slotWidth = slotHeight * PHOTO_ASPECT;
+    return {
+      width: inset * 2 + count * slotWidth + (count - 1) * PHOTO_GAP,
+      height: STRIP_SHORT_SIDE,
+      slots: Array.from({ length: count }, (_, i) => ({
+        x: inset + i * (slotWidth + PHOTO_GAP),
+        y: inset,
+        width: slotWidth,
+        height: slotHeight,
+      })),
+    };
+  }
 
-import raceLogo from "../assets/strip/racing_sport/logo_f1.png";
-import raceWheel from "../assets/strip/racing_sport/wheel.png";
+  const slotWidth = STRIP_SHORT_SIDE - inset * 2;
+  const slotHeight = slotWidth / PHOTO_ASPECT;
+  return {
+    width: STRIP_SHORT_SIDE,
+    height:
+      inset * 2 + count * slotHeight + (count - 1) * PHOTO_GAP + FOOTER_HEIGHT,
+    slots: Array.from({ length: count }, (_, i) => ({
+      x: inset,
+      y: inset + i * (slotHeight + PHOTO_GAP),
+      width: slotWidth,
+      height: slotHeight,
+    })),
+  };
+};
 
-import rrqBomb from "../assets/strip/rrq/bomb.png";
-import rrqBoxHead from "../assets/strip/rrq/box_head.png";
-import rrqOvalHead from "../assets/strip/rrq/oval_head.png";
-import rrqHastag from "../assets/strip/rrq/hastag_runner.png";
+const formatAssetName = (id) =>
+  id.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 
-import ice from "../assets/strip/christmas_4/ice.png";
-import snow_leaf from "../assets/strip/christmas_4/snow_leaf.png";
-import snow_right from "../assets/strip/christmas_4/snow_right.png";
-import snow_sleep from "../assets/strip/christmas_4/snow_sleep.png";
+const shallowEqual = (a, b) =>
+  !!a && !!b && Object.keys(a).every((key) => Object.is(a[key], b[key]));
 
-import santa_with_pet from "../assets/strip/christmas_3/santa_with_pet.png";
-import santa from "../assets/strip/christmas_3/santa.png";
-import deer from "../assets/strip/christmas_3/deer.png";
+/* ---------- Small UI pieces ---------- */
 
-// Template data with precise photo positions
-const templates = [
-  {
-    id: "rrq",
-    name: "RRQ",
-    image: rrq,
-    photoCount: 2,
-    dimensions: { width: 800, height: 374 },
-    photoPositions: [
-      { x: 30, y: 58, width: 362, height: 246 },
-      { x: 411, y: 58, width: 362, height: 246 },
-    ],
-    assets: [
-      {
-        id: "runner_up",
-        image: rrqHastag,
-        x: 13,
-        y: 38,
-        width: 65,
-        height: 65,
-        preview: rrqHastag,
-      },
-      {
-        id: "bomb",
-        image: rrqBomb,
-        x: 720,
-        y: 40,
-        width: 75,
-        height: 75,
-        preview: rrqBomb,
-      },
-      {
-        id: "box_head",
-        image: rrqBoxHead,
-        x: 10,
-        y: 288,
-        width: 65,
-        height: 65,
-        preview: rrqBoxHead,
-      },
-      {
-        id: "oval_head",
-        image: rrqOvalHead,
-        x: 750,
-        y: 275,
-        width: 70,
-        height: 70,
-        preview: rrqOvalHead,
-      },
-    ],
-  },
-  {
-    id: "christmas2",
-    name: "Christmas",
-    image: christmas2,
-    photoCount: 2,
-    dimensions: { width: 800, height: 374 },
-    photoPositions: [
-      { x: 130, y: 90, width: 249, height: 170 },
-      { x: 409, y: 90, width: 249, height: 170 },
-    ],
-    assets: [
-      {
-        id: "runner_up",
-        image: rrqHastag,
-        x: 13,
-        y: 38,
-        width: 65,
-        height: 65,
-        preview: rrqHastag,
-      },
-      {
-        id: "bomb",
-        image: rrqBomb,
-        x: 720,
-        y: 40,
-        width: 75,
-        height: 75,
-        preview: rrqBomb,
-      },
-      {
-        id: "box_head",
-        image: rrqBoxHead,
-        x: 10,
-        y: 288,
-        width: 65,
-        height: 65,
-        preview: rrqBoxHead,
-      },
-      {
-        id: "oval_head",
-        image: rrqOvalHead,
-        x: 750,
-        y: 275,
-        width: 70,
-        height: 70,
-        preview: rrqOvalHead,
-      },
-    ],
-  },
-  {
-    id: "night",
-    name: "Night",
-    image: night,
-    photoCount: 2,
-    dimensions: { width: 292, height: 876 },
-    photoPositions: [
-      { x: 20, y: 70, width: 253, height: 177 },
-      { x: 20, y: 260, width: 253, height: 177 },
-    ],
-  },
-  {
-    id: "game-pixel",
-    name: "Pixel Game",
-    image: gamePixel,
-    photoCount: 2,
-    dimensions: { width: 800, height: 374 },
-    photoPositions: [
-      { x: 26, y: 57, width: 370, height: 259 },
-      { x: 407, y: 57, width: 370, height: 259 },
-    ],
-    assets: [
-      {
-        id: "star_left_top",
-        image: gamePixelStar,
-        x: 17,
-        y: 40,
-        width: 50,
-        height: 50,
-        preview: gamePixelStar,
-      },
-      {
-        id: "star_right_top",
-        image: gamePixelStar,
-        x: 740,
-        y: 40,
-        width: 50,
-        height: 50,
-        preview: gamePixelStar,
-      },
-      {
-        id: "star_left_bottom",
-        image: gamePixelStar,
-        x: 17,
-        y: 280,
-        width: 50,
-        height: 50,
-        preview: gamePixelStar,
-      },
-      {
-        id: "star_right_bottom",
-        image: gamePixelStar,
-        x: 740,
-        y: 280,
-        width: 50,
-        height: 50,
-        preview: gamePixelStar,
-      },
-      {
-        id: "sign_pixel",
-        image: gamePixelSign,
-        x: 365,
-        y: 55,
-        width: 70,
-        height: 70,
-        preview: gamePixelSign,
-      },
-    ],
-  },
-  {
-    id: "coboy",
-    name: "Cowboy",
-    image: coboy,
-    photoCount: 2,
-    dimensions: { width: 800, height: 374 },
-    photoPositions: [
-      { x: 21, y: 19, width: 370, height: 259 },
-      { x: 410, y: 103, width: 370, height: 259 },
-    ],
-    assets: [
-      {
-        id: "money_bar",
-        image: coboyMoneyBar,
-        x: -10,
-        y: 232,
-        width: 85,
-        height: 85,
-        preview: coboyMoneyBar,
-      },
-      {
-        id: "horse",
-        image: coboyHorse,
-        x: 321,
-        y: 212,
-        width: 90,
-        height: 90,
-        preview: coboyHorse,
-      },
-      {
-        id: "saloon_sign",
-        image: coboySaloonSign,
-        x: 515,
-        y: 20,
-        width: 160,
-        height: 98,
-        preview: coboySaloonSign,
-      },
-      {
-        id: "gate_bar",
-        image: coboyGate,
-        x: 550,
-        y: 290,
-        width: 90,
-        height: 90,
-        preview: coboyGate,
-      },
-    ],
-  },
-  // 3 PHOTOS
-  {
-    id: "colorfull",
-    name: "Colorful",
-    image: colorfullStrip,
-    photoCount: 3,
-    dimensions: { width: 292, height: 876 },
-    photoPositions: [
-      { x: 20, y: 130, width: 253, height: 177 },
-      { x: 20, y: 332, width: 253, height: 177 },
-      { x: 20, y: 544, width: 253, height: 177 },
-    ],
-    assets: [
-      {
-        id: "chat_right",
-        image: colorfulChatRight,
-        x: 203,
-        y: 270,
-        width: 80,
-        height: 80,
-        preview: colorfulChatRight,
-      },
-      {
-        id: "chat_left",
-        image: colorfulChatLeft,
-        x: 28,
-        y: 480,
-        width: 80,
-        height: 80,
-        preview: colorfulChatLeft,
-      },
-    ],
-  },
-  {
-    id: "christmas3",
-    name: "Christmas",
-    image: christmas3,
-    photoCount: 3,
-    dimensions: { width: 292, height: 876 },
-    photoPositions: [
-      { x: 20, y: 90, width: 253, height: 177 },
-      { x: 20, y: 297, width: 253, height: 177 },
-      { x: 20, y: 504, width: 253, height: 177 },
-    ],
-    assets: [
-      {
-        id: "santa",
-        image: santa,
-        x: 10,
-        y: 230,
-        width: 50,
-        height: 50,
-        preview: santa,
-      },
-      {
-        id: "santa_with_pet",
-        image: santa_with_pet,
-        x: 91,
-        y: 470,
-        width: 110,
-        height: 44,
-        preview: santa_with_pet,
-      },
-    ],
-  },
-  {
-    id: "cute",
-    name: "Cute",
-    image: cuteStrip,
-    photoCount: 3,
-    dimensions: { width: 292, height: 876 },
-    photoPositions: [
-      { x: 20, y: 75, width: 253, height: 177 },
-      { x: 20, y: 297, width: 253, height: 177 },
-      { x: 20, y: 519, width: 253, height: 177 },
-    ],
-    assets: [
-      {
-        id: "cat_mellow",
-        image: cuteCatMellow,
-        x: 0,
-        y: 220,
-        width: 100,
-        height: 100,
-        preview: cuteCatMellow,
-      },
-      {
-        id: "kiyowoo",
-        image: cuteKiyowo,
-        x: 210,
-        y: 440,
-        width: 80,
-        height: 80,
-        preview: cuteKiyowo,
-      },
-    ],
-  },
-  {
-    id: "halloween",
-    name: "Halloween",
-    image: halloweenStrip,
-    photoCount: 3,
-    dimensions: { width: 292, height: 876 },
-    photoPositions: [
-      { x: 20, y: 75, width: 253, height: 177 },
-      { x: 20, y: 297, width: 253, height: 177 },
-      { x: 20, y: 519, width: 253, height: 177 },
-    ],
-    assets: [
-      {
-        id: "cat",
-        image: halloweenCat,
-        x: 160,
-        y: 468,
-        width: 110,
-        height: 60,
-        preview: halloweenCat,
-      },
-      {
-        id: "sign",
-        image: halloweenSign,
-        x: 86,
-        y: 30,
-        width: 125,
-        height: 70,
-        preview: halloweenSign,
-      },
-      {
-        id: "catWall",
-        image: halloweenCatWall,
-        x: 0 - 26,
-        y: 197,
-        width: 150,
-        height: 150,
-        preview: halloweenCatWall,
-      },
-    ],
-    textOptions: [
-      {
-        id: "halloween-text",
-        x: 60,
-        y: 700,
-        defaultText: "Happy Halloween!",
-        color: "white",
-        fontSize: 20,
-      },
-    ],
-  },
-  {
-    id: "space",
-    name: "Space",
-    image: spaceStrip,
-    photoCount: 3,
-    dimensions: { width: 292, height: 876 },
-    photoPositions: [
-      { x: 0, y: 90, width: 253, height: 177 },
-      { x: 297 - 253, y: 307, width: 253, height: 177 },
-      { x: 0, y: 524, width: 253, height: 177 },
-    ],
-    assets: [
-      {
-        id: "astronot_dab",
-        image: spaceAstronot,
-        x: 0,
-        y: 440,
-        width: 105,
-        height: 105,
-        preview: spaceAstronot,
-      },
-      {
-        id: "meteor",
-        image: spaceMeteor,
-        x: 175,
-        y: 225,
-        width: 100,
-        height: 100,
-        preview: spaceMeteor,
-      },
-    ],
-  },
-  {
-    id: "one-piece",
-    name: "Pirate",
-    image: onepiece,
-    photoCount: 3,
-    dimensions: { width: 292, height: 876 },
-    photoPositions: [
-      { x: 20, y: 20, width: 253, height: 177 },
-      { x: 20, y: 227, width: 242, height: 177 },
-      { x: 20, y: 434, width: 253, height: 177 },
-    ],
-    assets: [
-      {
-        id: "luffy",
-        image: pirateLuffy,
-        x: 51,
-        y: 200,
-        width: 187,
-        height: 33,
-        preview: pirateLuffy,
-      },
-      {
-        id: "devil-fruit",
-        image: pirateDevilFruit,
-        x: 213,
-        y: 5,
-        width: 75,
-        height: 75,
-        preview: pirateDevilFruit,
-      },
-      {
-        id: "luffy-hat",
-        image: pirateLuffyHat,
-        x: 0,
-        y: 8,
-        width: 90,
-        height: 90,
-        preview: pirateLuffyHat,
-      },
-    ],
-  },
+const INPUT_CLASS =
+  "w-full rounded-lg border border-cream/10 bg-ink-3 px-3 py-2 text-sm text-cream outline-none focus:border-cream/40";
 
-  //4 Photos
-  {
-    id: "christmas_4",
-    name: "Christmas Edition",
-    image: christmas4,
-    photoCount: 4,
-    dimensions: { width: 292, height: 940 },
-    photoPositions: [
-      { x: 20, y: 20, width: 252, height: 177 },
-      { x: 20, y: 207, width: 252, height: 177 },
-      { x: 20, y: 394, width: 252, height: 177 },
-      { x: 20, y: 581, width: 252, height: 177 },
-    ],
-    assets: [
-      {
-        id: "ice",
-        image: ice,
-        x: 10,
-        y: 10,
-        width: 50,
-        height: 50,
-        preview: ice,
-      },
-      {
-        id: "ice_2",
-        image: ice,
-        x: 235,
-        y: 200,
-        width: 50,
-        height: 50,
-        preview: ice,
-      },
-      {
-        id: "snow_leaf",
-        image: snow_leaf,
-        x: -20,
-        y: 310,
-        width: 120,
-        height: 120,
-        preview: snow_leaf,
-      },
-      {
-        id: "snow_right",
-        image: snow_right,
-        x: 190,
-        y: 505,
-        width: 130,
-        height: 130,
-        preview: snow_right,
-      },
-      {
-        id: "snow_sleep",
-        image: snow_sleep,
-        x: -25,
-        y: 690,
-        width: 150,
-        height: 75,
-        preview: snow_sleep,
-      },
-    ],
-  },
+function Panel({ icon: Icon, title, action, children }) {
+  return (
+    <section className="space-y-3 rounded-xl border border-cream/10 bg-ink-2 p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2">
+          {Icon && <Icon size={14} className="text-cream/50" />}
+          <Label>{title}</Label>
+        </h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
 
-  {
-    id: "racing_sport",
-    name: "Racing Sport",
-    image: racingSport,
-    photoCount: 4,
-    dimensions: { width: 876, height: 565.49 },
-    photoPositions: [
-      { x: 85, y: 58, width: 336, height: 206 },
-      { x: 87, y: 288, width: 336, height: 206 },
-      { x: 453, y: 92, width: 336, height: 206 },
-      { x: 454, y: 323, width: 336, height: 206 },
-    ],
-    assets: [
-      {
-        id: "logo_f1",
-        image: raceLogo,
-        x: 350,
-        y: 280,
-        width: 170,
-        height: 80,
-        preview: raceLogo,
-      },
-      {
-        id: "wheel",
-        image: raceWheel,
-        x: 55,
-        y: 455,
-        width: 90,
-        height: 90,
-        preview: raceWheel,
-      },
-    ],
-  },
-];
+function RangeField({ label, value, min, max, step = 1, suffix = "px", onChange }) {
+  return (
+    <label className="block space-y-1">
+      <span className="flex justify-between text-sm text-cream/80">
+        <span>{label}</span>
+        <span className="font-mono text-xs text-cream/50">
+          {value}
+          {suffix}
+        </span>
+      </span>
+      <input
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="w-full cursor-pointer accent-booth"
+      />
+    </label>
+  );
+}
 
-// Sticker options (SVG and emoji)
-const stickerOptions = [
-  {
-    id: "balloon-heart",
-    content: "❤",
-    type: "emoji",
-    emoji: "❤",
-  },
-  { id: "smile", content: "😊", type: "emoji", emoji: "😊" },
-  { id: "heart", content: "❤", type: "emoji", emoji: "❤" },
-  { id: "star", content: "🌟", type: "emoji", emoji: "🌟" },
-  { id: "party", content: "🎉", type: "emoji", emoji: "🎉" },
-  { id: "camera", content: "📷", type: "emoji", emoji: "📷" },
-  { id: "sparkle", content: "✨", type: "emoji", emoji: "✨" },
-  { id: "thumbsup", content: "👍", type: "emoji", emoji: "👍" },
-  { id: "hundred", content: "💯", type: "emoji", emoji: "💯" },
-];
+function ColorField({ label, value, onChange }) {
+  return (
+    <label className="flex items-center gap-2 text-sm text-cream/80">
+      <input
+        type="color"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-7 w-7 cursor-pointer rounded border border-cream/15 bg-transparent"
+      />
+      {label}
+    </label>
+  );
+}
+
+function TextStyleRow({ color, fontSize, min = 10, max = 40, onChange }) {
+  return (
+    <div className="flex items-center gap-3">
+      <input
+        type="color"
+        value={color}
+        onChange={(e) => onChange({ color: e.target.value })}
+        className="h-7 w-7 cursor-pointer rounded border border-cream/15 bg-transparent"
+        aria-label="Text color"
+      />
+      <input
+        type="range"
+        min={min}
+        max={max}
+        value={fontSize}
+        onChange={(e) => onChange({ fontSize: Number(e.target.value) })}
+        className="flex-1 cursor-pointer accent-booth"
+        aria-label="Text size"
+      />
+      <span className="w-10 text-right font-mono text-xs text-cream/50">
+        {fontSize}px
+      </span>
+    </div>
+  );
+}
+
+function DateTimeControls({ config, onChange }) {
+  const set = (patch) => onChange({ ...config, ...patch });
+  return (
+    <Panel
+      icon={CalendarClock}
+      title="Date & time"
+      action={
+        <Button variant="ghost" size="sm" onClick={() => set({ show: !config.show })}>
+          {config.show ? "Hide" : "Show"}
+        </Button>
+      }
+    >
+      {config.show && (
+        <div className="space-y-3">
+          <div className="flex gap-5">
+            <ColorField
+              label="Background"
+              value={config.backgroundColor}
+              onChange={(backgroundColor) => set({ backgroundColor })}
+            />
+            <ColorField
+              label="Text"
+              value={config.textColor}
+              onChange={(textColor) => set({ textColor })}
+            />
+          </div>
+          <RangeField
+            label="Background opacity"
+            value={Math.round(config.backgroundOpacity * 100)}
+            min={0}
+            max={100}
+            suffix="%"
+            onChange={(v) => set({ backgroundOpacity: v / 100 })}
+          />
+          <RangeField
+            label="Date size"
+            value={config.dateFontSize}
+            min={8}
+            max={24}
+            onChange={(dateFontSize) => set({ dateFontSize })}
+          />
+          <RangeField
+            label="Time size"
+            value={config.timeFontSize}
+            min={8}
+            max={32}
+            onChange={(timeFontSize) => set({ timeFontSize })}
+          />
+          <RangeField
+            label="Width"
+            value={config.width}
+            min={120}
+            max={300}
+            onChange={(width) => set({ width })}
+          />
+          <p className="text-xs text-cream/45">Drag it on the strip to move it.</p>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function ExtraTextControls({ texts, maxFontSize, onAdd, onUpdate, onRemove }) {
+  return (
+    <Panel
+      icon={Type}
+      title="Extra text"
+      action={
+        <Button variant="ghost" size="sm" onClick={onAdd}>
+          <Plus size={12} /> Add
+        </Button>
+      }
+    >
+      {texts.map((text) => (
+        <div key={text.id} className="space-y-2 rounded-lg bg-ink-3/60 p-2">
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={text.text}
+              onChange={(e) => onUpdate(text.id, { text: e.target.value })}
+              className={INPUT_CLASS}
+            />
+            <button
+              onClick={() => onRemove(text.id)}
+              className="p-1 text-cream/50 hover:text-booth"
+              aria-label="Remove text"
+            >
+              <X size={16} />
+            </button>
+          </div>
+          <TextStyleRow
+            color={text.color}
+            fontSize={text.fontSize}
+            max={maxFontSize}
+            onChange={(patch) => onUpdate(text.id, patch)}
+          />
+        </div>
+      ))}
+      {texts.length > 0 && (
+        <p className="text-xs text-cream/45">Drag text on the strip to move it.</p>
+      )}
+    </Panel>
+  );
+}
+
+/* ---------- Page ---------- */
 
 export default function FinalCapture() {
   const location = useLocation();
   const navigate = useNavigate();
+  const sourceImages = location.state?.images;
+  const photoCount = sourceImages?.length ?? 0;
+
   const stageRef = useRef(null);
+  const previewRef = useRef(null);
+  const transformerRef = useRef(null);
+  const [capturedAt] = useState(() => new Date());
+  const [stickerImages, setStickerImages] = useState({}); // sticker id -> image
+  const [logoSrc, setLogoSrc] = useState(null); // die-cut logo sticker
+  const [logoImage, setLogoImage] = useState(null);
+  const [fontsReady, setFontsReady] = useState(false);
+  const [selectedStickerId, setSelectedStickerId] = useState(null);
+
+  const [photos, setPhotos] = useState(null); // null = still loading
+  const [mode, setMode] = useState("custom");
+  const [selectedTemplate, setSelectedTemplate] = useState(null);
+  const [orientation, setOrientation] = useState(null);
+  const [loadedTemplate, setLoadedTemplate] = useState(null);
+
+  // Editable state (tracked by undo/redo)
   const [frameColor, setFrameColor] = useState("#ffffff");
   const [frameWidth, setFrameWidth] = useState(20);
   const [layout, setLayout] = useState("vertical");
-  const [selectedTemplate, setSelectedTemplate] = useState(null);
-  const [templateImage, setTemplateImage] = useState(null);
-  const [images, setImages] = useState([]);
-  const [mode, setMode] = useState("custom");
-  const [loadedImages, setLoadedImages] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
   const [customText, setCustomText] = useState("camcy photo booth");
+  const [customTextPos, setCustomTextPos] = useState(null);
   const [textColor, setTextColor] = useState("#333333");
   const [textFontSize, setTextFontSize] = useState(20);
   const [backgroundImage, setBackgroundImage] = useState(null);
-  const [history, setHistory] = useState([]);
-  const [historyIndex, setHistoryIndex] = useState(-1);
-  const [showStickers, setShowStickers] = useState(false);
   const [stickers, setStickers] = useState([]);
-  const [templateAssets, setTemplateAssets] = useState([]);
-  const [activeTemplateAssets, setActiveTemplateAssets] = useState([]);
-  const [templateTexts, setTemplateTexts] = useState([]);
-  const [showShareOptions, setShowShareOptions] = useState(false);
-  const [showTemplateAssets, setShowTemplateAssets] = useState(false);
   const [customTexts, setCustomTexts] = useState([]);
-  const [isSwitchingMode, setIsSwitchingMode] = useState(false);
-  const [isMobileView, setIsMobileView] = useState(false);
-  const [isWideScreen, setIsWideScreen] = useState(false);
-  const [dateTimeConfig, setDateTimeConfig] = useState({
-    show: true,
-    position: { x: 10, y: 10 },
-    fontSize: 14,
-    dateFontSize: 12,
-    timeFontSize: 16,
-    backgroundColor: "rgba(0,0,0,0.7)",
-    textColor: "white",
-    cornerRadius: 5,
-    padding: 10,
-    width: 180,
-  });
+  const [templateTexts, setTemplateTexts] = useState([]);
+  const [activeAssetIds, setActiveAssetIds] = useState([]);
+  const [dateTimeConfig, setDateTimeConfig] = useState(DEFAULT_DATE_TIME);
+  const [showLogo, setShowLogo] = useState(true);
 
-  // Animation state
-  const [animationState, setAnimationState] = useState({
-    controls: "entering",
-    preview: "entering",
-  });
+  const [showShareOptions, setShowShareOptions] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [previewBox, setPreviewBox] = useState({ width: 0, height: 0 });
 
-  // Check viewport size
+  /* ----- Load captured photos (with their filter baked in) ----- */
   useEffect(() => {
-    const checkViewport = () => {
-      setIsMobileView(window.innerWidth < 380);
-      setIsWideScreen(window.innerWidth >= 1545);
+    if (!sourceImages?.length) return;
+    let cancelled = false;
+    Promise.all(
+      sourceImages.map((img) => loadFilteredImage(img.src, img.filter))
+    ).then((list) => {
+      if (!cancelled) setPhotos(list.filter(Boolean));
+    });
+    return () => {
+      cancelled = true;
     };
+  }, [sourceImages]);
 
-    checkViewport();
-    window.addEventListener("resize", checkViewport);
-    return () => window.removeEventListener("resize", checkViewport);
+  /* ----- Sticker artwork, the logo and fonts ----- */
+  useEffect(() => {
+    let cancelled = false;
+    const library = STICKER_LIBRARY.map((s) => [s.id, s.src]);
+    loadLogoStickerSrc()
+      .then((src) => {
+        if (cancelled) return;
+        setLogoSrc(src);
+        return loadImage(src).then(
+          (img) =>
+            !cancelled &&
+            img &&
+            setStickerImages((map) => ({ ...map, [LOGO_STICKER_ID]: img }))
+        );
+      })
+      .catch((err) => console.error("Logo sticker failed:", err));
+    Promise.all(library.map(([, src]) => loadImage(src))).then((imgs) => {
+      if (cancelled) return;
+      setStickerImages((map) => ({
+        ...map,
+        ...Object.fromEntries(library.map(([id], i) => [id, imgs[i]])),
+      }));
+    });
+    loadImage(LOGO_URL).then((img) => !cancelled && setLogoImage(img));
+
+    // Canvas text only uses web fonts once they're loaded
+    Promise.all([
+      document.fonts?.load("italic 500 100px Fraunces"),
+      document.fonts?.load("500 26px 'JetBrains Mono'"),
+    ])
+      .catch(() => {})
+      .finally(() => !cancelled && setFontsReady(true));
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Load images from navigation state
+  /* ----- Load the selected template and its stickers ----- */
   useEffect(() => {
-    if (location.state?.images) {
-      setIsLoading(true);
-      setImages(location.state.images);
+    if (!selectedTemplate) return;
+    let cancelled = false;
+    const { image: src, dimensions } = selectedTemplate;
 
-      const loadImages = async () => {
-        try {
-          const loaded = await Promise.all(
-            location.state.images.map(async (img) => {
-              const imageObj = new window.Image();
-              imageObj.src = img.src;
-              await new Promise((resolve) => {
-                imageObj.onload = resolve;
-                imageObj.onerror = () => {
-                  console.error("Failed to load image:", img.src);
-                  resolve(imageObj);
-                };
-              });
-              return imageObj;
-            })
-          );
-          setLoadedImages(loaded);
-          setIsLoading(false);
-          saveHistory();
-          setAnimationState({
-            controls: "entered",
-            preview: "entered",
-          });
-        } catch (error) {
-          console.error("Error loading images:", error);
-          setIsLoading(false);
-        }
-      };
-
-      loadImages();
-    }
-  }, [location.state]);
-
-  // Load template image and assets when selected
-  useEffect(() => {
-    if (selectedTemplate) {
-      setIsLoading(true);
-      const img = new window.Image();
-      img.src = selectedTemplate.image;
-      img.onload = () => {
-        setTemplateImage(img);
-
-        if (selectedTemplate.assets) {
-          const loadAssets = selectedTemplate.assets.map((asset) => {
-            return new Promise((resolve) => {
-              const assetImg = new window.Image();
-              assetImg.src = asset.image;
-              assetImg.onload = () =>
-                resolve({
-                  ...asset,
-                  image: assetImg,
-                });
-              assetImg.onerror = () => resolve(null);
-            });
-          });
-
-          Promise.all(loadAssets).then((loadedAssets) => {
-            const filteredAssets = loadedAssets.filter(
-              (asset) => asset !== null
-            );
-            setTemplateAssets(filteredAssets);
-            setActiveTemplateAssets([]);
-          });
-        } else {
-          setTemplateAssets([]);
-          setActiveTemplateAssets([]);
-        }
-
-        if (selectedTemplate.textOptions) {
-          setTemplateTexts(
-            selectedTemplate.textOptions.map((textOpt) => ({
-              ...textOpt,
-              text: textOpt.defaultText,
-            }))
-          );
-        } else {
-          setTemplateTexts([]);
-        }
-
-        setIsLoading(false);
-        saveHistory();
-      };
-      img.onerror = () => {
-        console.error("Failed to load template image:", selectedTemplate.image);
-        setIsLoading(false);
-      };
-    } else {
-      setTemplateImage(null);
-      setTemplateAssets([]);
-      setActiveTemplateAssets([]);
-      setTemplateTexts([]);
-    }
+    Promise.all([
+      loadImage(src),
+      ...(selectedTemplate.assets ?? []).map((asset) =>
+        loadImage(asset.image).then((image) => image && { ...asset, image })
+      ),
+    ]).then(([image, ...assets]) => {
+      if (cancelled) return;
+      if (!image) {
+        console.error("Failed to load template:", selectedTemplate.id);
+        return;
+      }
+      setLoadedTemplate({
+        id: selectedTemplate.id,
+        image: src.startsWith("data:image/svg")
+          ? rasterize(image, dimensions.width, dimensions.height)
+          : image,
+        assets: assets.filter(Boolean),
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedTemplate]);
 
-  // Add new custom text
-  const addCustomText = () => {
-    const newText = {
-      id: Date.now(),
-      text: "New Text",
-      x: 50,
-      y: 50,
-      color: "#000000",
-      fontSize: 20,
+  /* ----- Fit the stage to the preview area ----- */
+  useEffect(() => {
+    const el = previewRef.current;
+    if (!el) return;
+    const measure = () =>
+      setPreviewBox({
+        width: el.clientWidth,
+        height: window.innerHeight * 0.85,
+      });
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
     };
-    setCustomTexts([...customTexts, newText]);
-    saveHistory();
-  };
+  }, [photos]);
 
-  // Remove custom text
-  const removeCustomText = (id) => {
-    setCustomTexts(customTexts.filter((text) => text.id !== id));
-    saveHistory();
-  };
+  /* ----- Sticker selection (resize / rotate handles) ----- */
+  useEffect(() => {
+    const transformer = transformerRef.current;
+    if (!transformer) return;
+    const node = selectedStickerId
+      ? stageRef.current?.findOne(`#sticker-${selectedStickerId}`)
+      : null;
+    transformer.nodes(node ? [node] : []);
+    transformer.getLayer()?.batchDraw();
+  });
 
-  // Update custom text
-  const updateCustomText = (id, field, value) => {
-    setCustomTexts(
-      customTexts.map((text) =>
-        text.id === id ? { ...text, [field]: value } : text
-      )
-    );
-    saveHistory();
-  };
-
-  const formatDateTime = () => {
-    const now = new Date();
-    const dateOptions = {
-      weekday: "long",
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    };
-    const timeOptions = {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    };
-
-    return {
-      date: now.toLocaleDateString("en-US", dateOptions),
-      time: now.toLocaleTimeString("en-US", timeOptions),
-    };
-  };
-
-  // Toggle template asset
-  const toggleTemplateAsset = (assetId) => {
-    const asset = templateAssets.find((a) => a.id === assetId);
-    if (!asset) return;
-
-    setActiveTemplateAssets((prev) => {
-      if (prev.some((a) => a.id === assetId)) {
-        return prev.filter((a) => a.id !== assetId);
-      } else {
-        return [...prev, asset];
+  useEffect(() => {
+    if (!selectedStickerId) return;
+    const onKeyDown = (e) => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        setStickers((list) => list.filter((s) => s.id !== selectedStickerId));
+        setSelectedStickerId(null);
+      } else if (e.key === "Escape") {
+        setSelectedStickerId(null);
       }
-    });
-    saveHistory();
-  };
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedStickerId]);
 
-  // Update template text size
-  const updateTemplateTextSize = (index, size) => {
-    const newTemplateTexts = [...templateTexts];
-    newTemplateTexts[index].fontSize = size;
-    setTemplateTexts(newTemplateTexts);
-    saveHistory();
-  };
-
-  // Save current state to history
-  const saveHistory = () => {
-    const newHistory = history.slice(0, historyIndex + 1);
-    newHistory.push({
+  /* ----- Undo / redo ----- */
+  const editorState = useMemo(
+    () => ({
       frameColor,
       frameWidth,
       layout,
       customText,
+      customTextPos,
       textColor,
       textFontSize,
       backgroundImage,
       stickers,
-      templateTexts,
-      activeTemplateAssets,
       customTexts,
+      templateTexts,
+      activeAssetIds,
       dateTimeConfig,
-    });
-    setHistory(newHistory);
-    setHistoryIndex(newHistory.length - 1);
+      showLogo,
+    }),
+    [
+      frameColor,
+      frameWidth,
+      layout,
+      customText,
+      customTextPos,
+      textColor,
+      textFontSize,
+      backgroundImage,
+      stickers,
+      customTexts,
+      templateTexts,
+      activeAssetIds,
+      dateTimeConfig,
+      showLogo,
+    ]
+  );
+  const historyKey = `${mode}:${selectedTemplate?.id ?? ""}`;
+  const [history, setHistory] = useState({ key: null, entries: [], index: -1 });
+
+  // Record a snapshot shortly after the user stops changing things
+  // (so dragging a slider doesn't create 50 undo steps).
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setHistory((h) => {
+        if (h.key !== historyKey) {
+          return { key: historyKey, entries: [editorState], index: 0 };
+        }
+        if (shallowEqual(h.entries[h.index], editorState)) return h;
+        const entries = [...h.entries.slice(0, h.index + 1), editorState].slice(
+          -MAX_HISTORY
+        );
+        return { ...h, entries, index: entries.length - 1 };
+      });
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [editorState, historyKey]);
+
+  const applySnapshot = (s) => {
+    setFrameColor(s.frameColor);
+    setFrameWidth(s.frameWidth);
+    setLayout(s.layout);
+    setCustomText(s.customText);
+    setCustomTextPos(s.customTextPos);
+    setTextColor(s.textColor);
+    setTextFontSize(s.textFontSize);
+    setBackgroundImage(s.backgroundImage);
+    setStickers(s.stickers);
+    setCustomTexts(s.customTexts);
+    setTemplateTexts(s.templateTexts);
+    setActiveAssetIds(s.activeAssetIds);
+    setDateTimeConfig(s.dateTimeConfig);
+    setShowLogo(s.showLogo);
   };
 
-  // Undo action
+  const canUndo = history.key === historyKey && history.index > 0;
+  const canRedo =
+    history.key === historyKey && history.index < history.entries.length - 1;
+
   const undo = () => {
-    if (historyIndex > 0) {
-      const prevState = history[historyIndex - 1];
-      applyHistoryState(prevState);
-      setHistoryIndex(historyIndex - 1);
-    }
+    if (!canUndo) return;
+    applySnapshot(history.entries[history.index - 1]);
+    setHistory((h) => ({ ...h, index: h.index - 1 }));
   };
 
-  // Redo action
   const redo = () => {
-    if (historyIndex < history.length - 1) {
-      const nextState = history[historyIndex + 1];
-      applyHistoryState(nextState);
-      setHistoryIndex(historyIndex + 1);
-    }
+    if (!canRedo) return;
+    applySnapshot(history.entries[history.index + 1]);
+    setHistory((h) => ({ ...h, index: h.index + 1 }));
   };
 
-  // Apply history state
-  const applyHistoryState = (state) => {
-    setFrameColor(state.frameColor);
-    setFrameWidth(state.frameWidth);
-    setLayout(state.layout);
-    setCustomText(state.customText);
-    setTextColor(state.textColor);
-    setTextFontSize(state.textFontSize);
-    setBackgroundImage(state.backgroundImage);
-    setStickers(state.stickers);
-    if (state.templateTexts) {
-      setTemplateTexts(state.templateTexts);
-    }
-    if (state.activeTemplateAssets) {
-      setActiveTemplateAssets(state.activeTemplateAssets);
-    }
-    if (state.customTexts) {
-      setCustomTexts(state.customTexts);
-    }
-    if (state.dateTimeConfig) {
-      setDateTimeConfig(state.dateTimeConfig);
-    }
+  if (!sourceImages?.length) {
+    // Opened /final directly (or refreshed): there are no photos to edit.
+    return <Navigate to="/cheers" replace />;
+  }
+
+  /* ----- Derived values ----- */
+  // Christmas edition: Canva frames, then HD frames, then the other seasonal ones
+  const rank = (t) =>
+    t.priority ?? (t.featured ? 2 : t.id.startsWith("christmas") ? 1 : 0);
+  const framesFor = (vertical) =>
+    templates
+      .filter((t) => t.photoCount === photoCount && isVertical(t) === vertical)
+      .sort((a, b) => rank(b) - rank(a));
+  const framesByOrientation = {
+    vertical: framesFor(true),
+    horizontal: framesFor(false),
+  };
+  // Vertical frames are the default; fall back if a count has none
+  const preferredOrientation =
+    orientation ??
+    (selectedTemplate
+      ? isVertical(selectedTemplate)
+        ? "vertical"
+        : "horizontal"
+      : "vertical");
+  const activeOrientation =
+    framesByOrientation[preferredOrientation].length > 0
+      ? preferredOrientation
+      : preferredOrientation === "vertical"
+        ? "horizontal"
+        : "vertical";
+  const matchingTemplates = framesByOrientation[activeOrientation];
+  const orientationOptions = [
+    { value: "vertical", label: `Vertical · ${framesByOrientation.vertical.length}` },
+    { value: "horizontal", label: `Horizontal · ${framesByOrientation.horizontal.length}` },
+  ];
+  const templateReady =
+    mode === "template" &&
+    selectedTemplate &&
+    loadedTemplate?.id === selectedTemplate.id;
+  const customLayout = getCustomLayout(layout, photoCount, frameWidth);
+
+  const baseSize =
+    mode === "template" && selectedTemplate
+      ? selectedTemplate.dimensions
+      : { width: customLayout.width, height: customLayout.height };
+  const scale =
+    previewBox.width > 0
+      ? Math.min(
+          1,
+          previewBox.width / baseSize.width,
+          previewBox.height / baseSize.height
+        )
+      : 1;
+  // Big (HD) frames get proportionally bigger date stamp, text and stickers
+  const uiScale = Math.max(1, Math.min(baseSize.width, baseSize.height) / 420);
+  const dateScale = Math.min(uiScale, 1.8);
+
+  /* ----- Actions ----- */
+  const selectTemplate = (template) => {
+    setSelectedTemplate(template);
+    setMode("template");
+    setActiveAssetIds([]);
+    setSelectedStickerId(null);
+    setDateTimeConfig((c) => ({
+      ...c,
+      position: template.datePosition ?? DEFAULT_DATE_TIME.position,
+    }));
+    setTemplateTexts(
+      (template.textOptions ?? []).map((t) => ({
+        ...t,
+        text: t.defaultText,
+        baseFontSize: t.fontSize,
+      }))
+    );
   };
 
-  // Handle background image upload
-  const handleBackgroundUpload = (e) => {
-    const file = e.target.files[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const img = new window.Image();
-        img.src = event.target.result;
-        img.onload = () => {
-          setBackgroundImage(img);
-          saveHistory();
-        };
-      };
-      reader.readAsDataURL(file);
-    }
+  const changeMode = (value) => {
+    setSelectedStickerId(null);
+    if (value === "custom") setMode("custom");
+    else if (selectedTemplate) setMode("template");
+    else if (matchingTemplates[0]) selectTemplate(matchingTemplates[0]);
   };
 
-  // Add sticker to the strip
-  const addSticker = (sticker) => {
-    const newStickers = [
-      ...stickers,
+  const changeOrientation = (value) => {
+    setOrientation(value);
+    const first = framesByOrientation[value][0];
+    if (first && (!selectedTemplate || isVertical(selectedTemplate) !== (value === "vertical")))
+      selectTemplate(first);
+  };
+
+  const toggleAsset = (id) =>
+    setActiveAssetIds((ids) =>
+      ids.includes(id) ? ids.filter((a) => a !== id) : [...ids, id]
+    );
+
+  const updateTemplateText = (index, patch) =>
+    setTemplateTexts((texts) =>
+      texts.map((t, i) => (i === index ? { ...t, ...patch } : t))
+    );
+
+  const addCustomText = () =>
+    setCustomTexts((texts) => [
+      ...texts,
       {
         id: Date.now(),
-        content: sticker.content,
-        type: sticker.type,
-        x: Math.random() * 300,
-        y: Math.random() * 300,
-        fontSize: 30,
-        rotation: Math.random() * 360,
+        text: "New Text",
+        x: 50 * uiScale,
+        y: 50 * uiScale,
+        color: "#000000",
+        fontSize: Math.round(20 * uiScale),
       },
-    ];
-    setStickers(newStickers);
-    saveHistory();
+    ]);
+
+  const updateCustomText = (id, patch) =>
+    setCustomTexts((texts) =>
+      texts.map((t) => (t.id === id ? { ...t, ...patch } : t))
+    );
+
+  const removeCustomText = (id) =>
+    setCustomTexts((texts) => texts.filter((t) => t.id !== id));
+
+  const addSticker = (stickerId) => {
+    const size = Math.round(Math.min(baseSize.width, baseSize.height) * 0.28);
+    const id = Date.now();
+    setStickers((list) => [
+      ...list,
+      {
+        id,
+        stickerId,
+        x: size / 2 + Math.random() * (baseSize.width - size),
+        y: size / 2 + Math.random() * (baseSize.height - size),
+        size,
+        rotation: Math.random() * 30 - 15,
+      },
+    ]);
+    setSelectedStickerId(id);
   };
 
-  // Remove sticker
   const removeSticker = (id) => {
-    const newStickers = stickers.filter((sticker) => sticker.id !== id);
-    setStickers(newStickers);
-    saveHistory();
+    setStickers((list) => list.filter((s) => s.id !== id));
+    setSelectedStickerId(null);
   };
 
-  // Update template text
-  const updateTemplateText = (index, text) => {
-    const newTemplateTexts = [...templateTexts];
-    newTemplateTexts[index].text = text;
-    setTemplateTexts(newTemplateTexts);
-    saveHistory();
+  const updateSticker = (id, patch) =>
+    setStickers((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+
+  // Clicking empty canvas clears the sticker selection
+  const handleStagePointerDown = (e) => {
+    const target = e.target;
+    if (target.hasName("sticker")) return;
+    if (target.getParent()?.getClassName() === "Transformer") return;
+    setSelectedStickerId(null);
   };
 
-  // Share to Instagram
-  const shareToInstagram = () => {
+  const handleBackgroundUpload = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const img = new window.Image();
+    img.onload = () => setBackgroundImage(img);
+    img.src = URL.createObjectURL(file);
+  };
+
+  const fileName = `camcy-strip-${selectedTemplate && mode === "template" ? selectedTemplate.id : "custom"}.png`;
+  // Export at full resolution no matter how small it's shown on screen:
+  // HD frames at exactly their size (e.g. 1920×1080), small strips at 2×.
+  // HD frames (1920×1080 or 1080×1920) export 1:1, small classic ones at 2×
+  const exportPixelRatio =
+    (Math.max(baseSize.width, baseSize.height) >= HD_WIDTH ? 1 : 2) / scale;
+
+  // Selection handles must never end up in the exported image
+  const exportStage = async (fn) => {
+    const transformer = transformerRef.current;
+    transformer?.hide();
+    try {
+      return await fn(stageRef.current);
+    } finally {
+      transformer?.show();
+    }
+  };
+
+  const downloadStrip = async () => {
     if (!stageRef.current) return;
-
-    const uri = stageRef.current.toDataURL({
-      mimeType: "image/png",
-      quality: 1,
-      pixelRatio: 2,
-    });
-
+    const url = await exportStage((stage) =>
+      stage.toDataURL({ mimeType: "image/png", pixelRatio: exportPixelRatio })
+    );
     const link = document.createElement("a");
-    link.download = `photo-strip-${selectedTemplate?.id || "custom"}.png`;
-    link.href = uri;
+    link.download = fileName;
+    link.href = url;
     document.body.appendChild(link);
     link.click();
-    document.body.removeChild(link);
+    link.remove();
+  };
 
-    if (navigator.share) {
-      navigator
-        .share({
-          title: "Photo Strip",
+  const shareStrip = async (platform) => {
+    if (!stageRef.current) return;
+    setNotice("");
+    const blob = await exportStage((stage) =>
+      stage.toBlob({ mimeType: "image/png", pixelRatio: exportPixelRatio })
+    );
+    const file = new File([blob], fileName, { type: "image/png" });
+
+    // Mobile browsers can hand the image straight to Instagram / WhatsApp.
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: "Camcy Booth",
           text: "Check out my photo strip!",
-          url: uri,
-        })
-        .catch(console.error);
-    } else {
+        });
+        return;
+      } catch (err) {
+        if (err.name === "AbortError") return;
+      }
+    }
+
+    // Desktop fallback: download the image, then open the app to attach it.
+    downloadStrip();
+    if (platform === "whatsapp") {
       window.open(
-        `https://www.instagram.com/create/story/?backgroundImage=${encodeURIComponent(
-          uri
+        `https://wa.me/?text=${encodeURIComponent(
+          "Check out my photo strip from Camcy Booth! https://camcybooth.vercel.app"
         )}`,
         "_blank"
       );
-    }
-  };
-
-  const toggleSwitchLoading = () => {
-    setIsSwitchingMode(true);
-    setTimeout(() => {
-      setIsSwitchingMode(false);
-    }, 1000);
-  };
-
-  // Share to WhatsApp
-  const shareToWhatsApp = () => {
-    if (!stageRef.current) return;
-
-    const uri = stageRef.current.toDataURL({
-      mimeType: "image/png",
-      quality: 1,
-      pixelRatio: 2,
-    });
-
-    const link = document.createElement("a");
-    link.download = `photo-strip-${selectedTemplate?.id || "custom"}.png`;
-    link.href = uri;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    if (navigator.share) {
-      navigator
-        .share({
-          title: "Photo Strip",
-          text: "Check out my photo strip!",
-          url: uri,
-        })
-        .catch(console.error);
+      setNotice("Strip downloaded — attach it in the WhatsApp chat.");
     } else {
-      window.open(
-        `https://wa.me/?text=${encodeURIComponent(
-          "Check out my photo strip!"
-        )}&url=${encodeURIComponent(uri)}`,
-        "_blank"
-      );
+      window.open("https://www.instagram.com/", "_blank");
+      setNotice("Strip downloaded — upload it to your Instagram story or post.");
     }
   };
 
-  const downloadStrip = () => {
-    if (!stageRef.current) return;
-
-    const uri = stageRef.current.toDataURL({
-      mimeType: "image/png",
-      quality: 1,
-      pixelRatio: 2,
-    });
-
-    const link = document.createElement("a");
-    link.download = `photo-strip-${selectedTemplate?.id || "custom"}.png`;
-    link.href = uri;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
+  /* ----- Canvas pieces ----- */
   const renderDateTime = () => {
     if (!dateTimeConfig.show) return null;
-
-    const { date, time } = formatDateTime();
-    const bgWidth = dateTimeConfig.width;
-    const bgHeight =
-      dateTimeConfig.dateFontSize +
-      dateTimeConfig.timeFontSize +
-      dateTimeConfig.padding * 3;
+    const c = dateTimeConfig;
+    const date = capturedAt.toLocaleDateString("en-US", {
+      weekday: "short",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+    const time = capturedAt.toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
 
     return (
       <Group
-        x={dateTimeConfig.position.x}
-        y={dateTimeConfig.position.y}
+        x={c.position.x}
+        y={c.position.y}
+        scaleX={dateScale}
+        scaleY={dateScale}
         draggable
-        onDragEnd={(e) => {
+        onDragEnd={(e) =>
           setDateTimeConfig((prev) => ({
             ...prev,
-            position: {
-              x: e.target.x(),
-              y: e.target.y(),
-            },
-          }));
-          saveHistory();
-        }}
+            position: { x: e.target.x(), y: e.target.y() },
+          }))
+        }
       >
         <Rect
-          width={bgWidth}
-          height={bgHeight}
-          fill={dateTimeConfig.backgroundColor}
-          cornerRadius={dateTimeConfig.cornerRadius}
+          width={c.width}
+          height={c.dateFontSize + c.timeFontSize + c.padding * 3}
+          fill={c.backgroundColor}
+          opacity={c.backgroundOpacity}
+          cornerRadius={c.cornerRadius}
         />
         <Text
-          text={date}
-          x={dateTimeConfig.padding}
-          y={dateTimeConfig.padding}
-          fontSize={dateTimeConfig.dateFontSize}
-          fill={dateTimeConfig.textColor}
-          width={bgWidth - dateTimeConfig.padding * 2}
+          text={date.toUpperCase()}
+          x={c.padding}
+          y={c.padding}
+          fontSize={c.dateFontSize}
+          fontFamily="JetBrains Mono, monospace"
+          letterSpacing={0.5}
+          fill={c.textColor}
+          width={c.width - c.padding * 2}
           align="center"
         />
         <Text
           text={time}
-          x={dateTimeConfig.padding}
-          y={dateTimeConfig.dateFontSize + dateTimeConfig.padding * 2}
-          fontSize={dateTimeConfig.timeFontSize}
-          fill={dateTimeConfig.textColor}
-          fontStyle="bold"
-          width={bgWidth - dateTimeConfig.padding * 2}
+          x={c.padding}
+          y={c.dateFontSize + c.padding * 2}
+          fontSize={c.timeFontSize}
+          fill={c.textColor}
+          fontFamily="Fraunces, serif"
+          fontStyle="italic 500"
+          width={c.width - c.padding * 2}
           align="center"
         />
       </Group>
     );
   };
 
+  const renderCustomTexts = () =>
+    customTexts.map((text) => (
+      <Text
+        key={text.id}
+        x={text.x}
+        y={text.y}
+        text={text.text}
+        fontSize={text.fontSize}
+        fill={text.color}
+        fontStyle="bold"
+        draggable
+        onDragEnd={(e) =>
+          updateCustomText(text.id, { x: e.target.x(), y: e.target.y() })
+        }
+      />
+    ));
+
+  const renderPhoto = (img, slot, index, cornerRadius) => (
+    <KonvaImage
+      key={index}
+      image={img}
+      x={slot.x}
+      y={slot.y}
+      width={slot.width}
+      height={slot.height}
+      crop={coverCrop(img, slot.width, slot.height)}
+      cornerRadius={cornerRadius}
+    />
+  );
+
   const renderCustomStrip = () => {
-    if (loadedImages.length === 0) return null;
-
-    const frameSize = frameWidth;
-    const stripWidth = layout === "vertical" ? 400 : 800;
-    const stripHeight = layout === "vertical" ? 800 : 400;
-    const contentWidth = stripWidth - frameSize * 2;
-    const contentHeight = stripHeight - frameSize * 2;
-
-    // Calculate image sizes based on photo count
-    let imgWidth, imgHeight, imgGap;
-
-    if (layout === "horizontal") {
-      if (images.length !== 2 && images.length !== 4) return null;
-
-      imgWidth = (contentWidth - (images.length + 1) * 20) / images.length;
-      imgHeight = contentHeight - 40;
-      imgGap = 20;
-    } else {
-      imgWidth = contentWidth - 40;
-      imgGap = 20;
-
-      switch (images.length) {
-        case 2:
-          imgHeight = (contentHeight - imgGap * 3) / 2;
-          break;
-        case 3:
-          imgHeight = (contentHeight - imgGap * 4) / 3;
-          break;
-        case 4:
-          imgHeight = (contentHeight - imgGap * 5) / 4;
-          break;
-        default:
-          imgHeight = (contentHeight - imgGap * 3) / 2;
-      }
-    }
+    const { width, height, slots } = customLayout;
+    const footerTop = height - frameWidth - PHOTO_GAP - FOOTER_HEIGHT;
+    const textPos = customTextPos ?? {
+      x: frameWidth,
+      y: footerTop + PHOTO_GAP + (FOOTER_HEIGHT - textFontSize) / 2,
+    };
 
     return (
       <Group>
-        {/* Background with frame */}
-        {backgroundImage ? (
+        <Rect width={width} height={height} fill={frameColor} cornerRadius={5} />
+        {backgroundImage && (
           <KonvaImage
             image={backgroundImage}
-            width={stripWidth}
-            height={stripHeight}
-            cornerRadius={5}
-          />
-        ) : (
-          <Rect
-            width={stripWidth}
-            height={stripHeight}
-            fill={frameColor}
+            width={width}
+            height={height}
+            crop={coverCrop(backgroundImage, width, height)}
             cornerRadius={5}
           />
         )}
 
-        {/* Content area */}
-        <Rect
-          x={frameSize}
-          y={frameSize}
-          width={contentWidth}
-          height={contentHeight}
-          fill="#ffffff"
-          cornerRadius={3}
-        />
+        {photos.map((img, i) => slots[i] && renderPhoto(img, slots[i], i, 4))}
 
-        {/* Images */}
-        {loadedImages.map((imgObj, index) => {
-          const imgAspectRatio = imgObj.width / imgObj.height;
-          let finalWidth = imgWidth;
-          let finalHeight = imgHeight;
-
-          // Adjust to maintain aspect ratio
-          if (imgAspectRatio > 1) {
-            finalHeight = finalWidth / imgAspectRatio;
-          } else {
-            finalWidth = finalHeight * imgAspectRatio;
-          }
-
-          const xPos =
-            layout === "vertical"
-              ? frameSize + (contentWidth - finalWidth) / 2
-              : frameSize + 20 + index * (imgWidth + imgGap);
-
-          const yPos =
-            layout === "vertical"
-              ? frameSize + 20 + index * (imgHeight + imgGap)
-              : frameSize + (contentHeight - finalHeight) / 2;
-
-          return (
-            <KonvaImage
-              key={index}
-              image={imgObj}
-              x={xPos}
-              y={yPos}
-              width={finalWidth}
-              height={finalHeight}
-              cornerRadius={5}
-            />
-          );
-        })}
-
-        {/* Custom text - draggable */}
         <Text
           text={customText}
-          x={frameSize + 20}
-          y={stripHeight - frameSize - 40}
+          x={textPos.x}
+          y={textPos.y}
+          width={width - frameWidth * 2}
           fontSize={textFontSize}
           fontStyle="bold"
           fill={textColor}
-          width={contentWidth - 40}
           align="center"
           draggable
-          onDragEnd={(e) => {
-            saveHistory();
-          }}
+          onDragEnd={(e) => setCustomTextPos({ x: e.target.x(), y: e.target.y() })}
         />
 
-        {renderDateTime()}
-        {/* Additional custom texts */}
-        {customTexts.map((text) => (
-          <Group
-            key={text.id}
-            x={text.x}
-            y={text.y}
-            draggable
-            onDragEnd={(e) => {
-              updateCustomText(text.id, "x", e.target.x());
-              updateCustomText(text.id, "y", e.target.y());
-            }}
-          >
-            <Text
-              text={text.text}
-              fontSize={text.fontSize}
-              fill={text.color}
-              fontStyle="bold"
-            />
-            <Rect
-              x={-5}
-              y={-5}
-              width={text.text.length * (text.fontSize / 2) + 10}
-              height={text.fontSize + 10}
-              stroke="#ccc"
-              strokeWidth={1}
-              dash={[5, 5]}
-              visible={true}
-            />
-          </Group>
-        ))}
+        {showLogo && logoImage && (
+          <KonvaImage
+            image={logoImage}
+            x={width - frameWidth - PHOTO_GAP - (FOOTER_HEIGHT - 12)}
+            y={footerTop + PHOTO_GAP + 6}
+            width={FOOTER_HEIGHT - 12}
+            height={FOOTER_HEIGHT - 12}
+          />
+        )}
 
-        {/* Stickers */}
-        {stickers.map((sticker) => (
-          <Group
-            key={sticker.id}
-            x={sticker.x}
-            y={sticker.y}
-            rotation={sticker.rotation}
-            draggable
-            onDragEnd={(e) => {
-              const updatedStickers = stickers.map((s) =>
-                s.id === sticker.id
-                  ? { ...s, x: e.target.x(), y: e.target.y() }
-                  : s
-              );
-              setStickers(updatedStickers);
-            }}
-            onClick={() => removeSticker(sticker.id)}
-            onTransformEnd={(e) => {
-              const node = e.target;
-              const updatedStickers = stickers.map((s) =>
-                s.id === sticker.id ? { ...s, rotation: node.rotation() } : s
-              );
-              setStickers(updatedStickers);
-            }}
-          >
-            <Text
-              text={sticker.content}
-              fontSize={sticker.fontSize}
-              fill={textColor}
-            />
-          </Group>
-        ))}
+        {renderDateTime()}
+        {renderCustomTexts()}
       </Group>
     );
   };
 
+  const renderStickers = () =>
+    stickers.map((sticker) => {
+      const image = stickerImages[sticker.stickerId];
+      if (!image) return null;
+      return (
+        <KonvaImage
+          key={sticker.id}
+          id={`sticker-${sticker.id}`}
+          name="sticker"
+          image={image}
+          x={sticker.x}
+          y={sticker.y}
+          width={sticker.size}
+          height={sticker.size}
+          offsetX={sticker.size / 2}
+          offsetY={sticker.size / 2}
+          rotation={sticker.rotation}
+          draggable
+          onPointerDown={() => setSelectedStickerId(sticker.id)}
+          onDragEnd={(e) => updateSticker(sticker.id, e.target.position())}
+          onTransformEnd={(e) => {
+            const node = e.target;
+            const size = Math.max(20, sticker.size * node.scaleX());
+            node.scaleX(1);
+            node.scaleY(1);
+            updateSticker(sticker.id, {
+              x: node.x(),
+              y: node.y(),
+              size,
+              rotation: node.rotation(),
+            });
+          }}
+          onDblClick={() => removeSticker(sticker.id)}
+          onDblTap={() => removeSticker(sticker.id)}
+        />
+      );
+    });
+
   const renderTemplateStrip = () => {
-    if (!selectedTemplate || !templateImage || loadedImages.length === 0)
-      return null;
-
-    // Filter templates that match the photo count
-    const matchingTemplates = templates.filter(
-      (template) => template.photoCount === images.length
-    );
-
-    if (!matchingTemplates.some((t) => t.id === selectedTemplate.id)) {
-      // If selected template doesn't match photo count, auto-select first matching one
-      const firstMatching = matchingTemplates[0];
-      if (firstMatching) {
-        setSelectedTemplate(firstMatching);
-      }
-      return null;
-    }
-
+    const { dimensions, photoPositions } = selectedTemplate;
     return (
       <Group>
-        {/* Template background - full size with small corner radius */}
         <KonvaImage
-          image={templateImage}
-          width={selectedTemplate.dimensions.width}
-          height={selectedTemplate.dimensions.height}
+          image={loadedTemplate.image}
+          width={dimensions.width}
+          height={dimensions.height}
           cornerRadius={3}
         />
 
-        {/* Overlay photos on template */}
-        {loadedImages
-          .slice(0, selectedTemplate.photoCount)
-          .map((imgObj, index) => {
-            const pos = selectedTemplate.photoPositions[index] || {
-              x: 0,
-              y: 0,
-              width: 100,
-              height: 100,
-            };
+        {photos.map((img, i) => photoPositions[i] && renderPhoto(img, photoPositions[i], i, 3))}
 
-            return (
-              <KonvaImage
-                key={index}
-                image={imgObj}
-                x={pos.x}
-                y={pos.y}
-                width={pos.width}
-                height={pos.height}
-                cornerRadius={3}
-              />
-            );
-          })}
+        {loadedTemplate.assets
+          .filter((asset) => activeAssetIds.includes(asset.id))
+          .map((asset) => (
+            <KonvaImage
+              key={asset.id}
+              image={asset.image}
+              x={asset.x}
+              y={asset.y}
+              width={asset.width}
+              height={asset.height}
+            />
+          ))}
 
-        {/* Active template assets */}
-        {activeTemplateAssets.map((asset, index) => (
+        {showLogo && logoImage && selectedTemplate.logo && (
           <KonvaImage
-            key={`asset-${index}`}
-            image={asset.image}
-            x={asset.x}
-            y={asset.y}
-            width={asset.width}
-            height={asset.height}
+            image={logoImage}
+            x={selectedTemplate.logo.x}
+            y={selectedTemplate.logo.y}
+            width={selectedTemplate.logo.size}
+            height={selectedTemplate.logo.size}
+          />
+        )}
+
+        {templateTexts.map((t, i) => (
+          <Text
+            key={t.id}
+            x={t.x}
+            y={t.y}
+            text={t.text}
+            width={t.width}
+            align={t.align}
+            fontSize={t.fontSize}
+            fontFamily={t.fontFamily}
+            fontStyle={t.fontStyle ?? "bold"}
+            lineHeight={t.lineHeight ?? 1}
+            letterSpacing={t.letterSpacing ?? 0}
+            fill={t.color}
+            draggable
+            onDragEnd={(e) =>
+              updateTemplateText(i, { x: e.target.x(), y: e.target.y() })
+            }
           />
         ))}
 
-        {/* Template texts */}
-        {templateTexts.map((textOpt, index) => (
-          <Group
-            key={`text-${index}`}
-            x={textOpt.x}
-            y={textOpt.y}
-            draggable
-            onDragEnd={(e) => {
-              const newTemplateTexts = [...templateTexts];
-              newTemplateTexts[index].x = e.target.x();
-              newTemplateTexts[index].y = e.target.y();
-              setTemplateTexts(newTemplateTexts);
-              saveHistory();
-            }}
-          >
-            <Text
-              text={textOpt.text}
-              fontSize={textOpt.fontSize}
-              fill={textOpt.color}
-              fontStyle="bold"
-            />
-          </Group>
-        ))}
-
-        {/* Additional custom texts in template mode */}
-        {customTexts.map((text) => (
-          <Group
-            key={text.id}
-            x={text.x}
-            y={text.y}
-            draggable
-            onDragEnd={(e) => {
-              updateCustomText(text.id, "x", e.target.x());
-              updateCustomText(text.id, "y", e.target.y());
-            }}
-          >
-            <Text
-              text={text.text}
-              fontSize={text.fontSize}
-              fill={text.color}
-              fontStyle="bold"
-            />
-          </Group>
-        ))}
+        {renderCustomTexts()}
         {renderDateTime()}
       </Group>
     );
   };
 
-  const handleTemplateSelect = (template) => {
-    if (template.photoCount === images.length) {
-      setTimeout(() => {
-        setSelectedTemplate(template);
-        setMode("template");
-        saveHistory();
-        setIsSwitchingMode(false);
-      }, 100);
-    }
-  };
+  const modeOptions = [
+    { value: "custom", label: "Custom" },
+    { value: "template", label: "Template" },
+  ];
 
-  const handleCustomMode = () => {
-    setTimeout(() => {
-      setSelectedTemplate(null);
-      setMode("custom");
-      saveHistory();
-      setIsSwitchingMode(false);
-    }, 100);
-  };
-
-  // Filter templates by photo count and viewport
-  const filteredTemplates = templates.filter(
-    (template) => template.photoCount === images.length
-  );
-
-  // Animation styles
-  const getAnimationStyle = (element) => {
-    switch (animationState[element]) {
-      case "entering":
-        return { opacity: 0, transform: "translateY(20px)" };
-      case "entered":
-        return {
-          opacity: 1,
-          transform: "translateY(0)",
-          transition: "all 0.3s ease-out",
-        };
-      default:
-        return {};
-    }
-  };
-
+  /* ----- Render ----- */
   return (
-    <div className="min-h-screen bg-black text-white p-4 md:p-8">
-      <Snowfall color="#ffffff"/>
-      {(isLoading || isSwitchingMode) && (
-        <div className="fixed inset-0 bg-black bg-opacity-80 flex items-center justify-center z-50">
-          <div className="text-center">
-            <div className="animate-pulse flex flex-col items-center">
-              <div className="w-16 h-16 bg-gradient-to-r from-blue-500 to-purple-600 rounded-full flex items-center justify-center mb-4">
-                <div className="w-12 h-12 bg-white rounded-full animate-spin"></div>
-              </div>
-              <p className="text-xl animate-pulse">
-                {isSwitchingMode
-                  ? "Switching mode..."
-                  : "Preparing your photos..."}
-              </p>
-            </div>
+    <div className="relative min-h-screen bg-ink text-cream">
+      <Snow />
+
+      {photos === null && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/90">
+          <div className="flex flex-col items-center gap-4">
+            <Logo className="h-16 w-16 animate-pulse" />
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-cream/70">
+              Developing your photos...
+            </p>
           </div>
         </div>
       )}
 
-      <div className="container mx-auto">
-        <div className="flex flex-col lg:flex-row gap-4 md:gap-8">
-          {/* Controls */}
-          <div
-            className="w-full lg:w-1/4 bg-gray-900 p-4 md:p-6 rounded-xl"
-            style={getAnimationStyle("controls")}
-          >
-            <h1 className="text-xl md:text-2xl font-bold mb-4 md:mb-6">
-              Strip Customization
-            </h1>
+      <div className="relative z-10 mx-auto max-w-7xl px-4 pb-24 sm:px-6">
+        <TopBar step={2} />
 
-            <div className="space-y-4 md:space-y-6">
-              {/* Mode Selection */}
-              <div>
-                <h2 className="text-base md:text-lg font-semibold mb-2">
-                  Mode
-                </h2>
-                <div className="flex gap-2">
-                  <button
-                    onClick={handleCustomMode}
-                    className={`px-3 py-1 md:px-4 md:py-2 rounded-lg transition-all ${
-                      mode === "custom"
-                        ? "bg-gradient-to-r from-blue-600 to-blue-700 shadow-lg"
-                        : "bg-gray-800 hover:bg-gray-700"
-                    }`}
-                  >
-                    Custom
-                  </button>
-                  <button
-                    onClick={() => {
-                      setMode("template");
-                      toggleSwitchLoading();
-                    }}
-                    className={`px-3 py-1 md:px-4 md:py-2 rounded-lg transition-all ${
-                      mode === "template"
-                        ? "bg-gradient-to-r from-purple-600 to-purple-700 shadow-lg"
-                        : "bg-gray-800 hover:bg-gray-700"
-                    }`}
-                    disabled={filteredTemplates.length === 0}
-                  >
-                    Template
-                  </button>
-                </div>
-                {mode === "template" && filteredTemplates.length === 0 && (
-                  <p className="text-xs md:text-sm text-red-400 mt-1">
-                    No templates available for {images.length} photos
+        <div className="grid gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+          {/* Preview */}
+          <main className="self-start lg:sticky lg:top-6 lg:order-2">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => navigate("/cheers", { state: { images: sourceImages } })}
+              >
+                <ChevronLeft size={14} /> Retake
+              </Button>
+              <Button variant="ghost" size="sm" onClick={undo} disabled={!canUndo} aria-label="Undo">
+                <RotateCcw size={14} />
+              </Button>
+              <Button variant="ghost" size="sm" onClick={redo} disabled={!canRedo} aria-label="Redo">
+                <RotateCw size={14} />
+              </Button>
+              <div className="flex-1" />
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowShareOptions((v) => !v)}
+                aria-expanded={showShareOptions}
+              >
+                <Share2 size={14} /> Share
+              </Button>
+              <Button
+                size="sm"
+                onClick={downloadStrip}
+                disabled={mode === "template" && !templateReady}
+              >
+                <Download size={14} /> Download
+              </Button>
+            </div>
+
+            {showShareOptions && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-cream/10 bg-ink-2 p-2">
+                <Button variant="ghost" size="sm" onClick={() => shareStrip("instagram")}>
+                  <Instagram size={14} /> Instagram
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => shareStrip("whatsapp")}>
+                  <MessageSquare size={14} /> WhatsApp
+                </Button>
+                {notice && <p className="px-2 text-xs text-cream/60">{notice}</p>}
+              </div>
+            )}
+
+            <div className="bg-dots flex min-h-[50vh] items-center justify-center rounded-2xl border border-cream/10 bg-ink-2 p-4 sm:p-8">
+              <div ref={previewRef} className="flex w-full justify-center">
+                {photos && (mode === "custom" || templateReady) ? (
+                  <div className="shadow-[0_30px_70px_-25px_rgba(0,0,0,0.95)]">
+                    <Stage
+                      ref={stageRef}
+                      width={baseSize.width * scale}
+                      height={baseSize.height * scale}
+                      scaleX={scale}
+                      scaleY={scale}
+                      onMouseDown={handleStagePointerDown}
+                      onTouchStart={handleStagePointerDown}
+                    >
+                      {/* Remount once web fonts load so text is measured with them */}
+                      <Layer key={fontsReady ? "fonts" : "fallback"}>
+                        {mode === "template" ? renderTemplateStrip() : renderCustomStrip()}
+                        {renderStickers()}
+                        <Transformer
+                          ref={transformerRef}
+                          keepRatio
+                          rotationSnaps={[0, 90, 180, 270]}
+                          enabledAnchors={["top-left", "top-right", "bottom-left", "bottom-right"]}
+                          anchorSize={12}
+                          anchorCornerRadius={6}
+                          anchorFill="#f2e8d5"
+                          anchorStroke="#c8322f"
+                          borderStroke="#c8322f"
+                          borderDash={[6, 4]}
+                          boundBoxFunc={(oldBox, newBox) =>
+                            newBox.width < 20 || newBox.height < 20 ? oldBox : newBox
+                          }
+                        />
+                      </Layer>
+                    </Stage>
+                  </div>
+                ) : (
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-cream/40">
+                    Loading strip...
                   </p>
                 )}
               </div>
+            </div>
+          </main>
 
-              {mode === "template" ? (
-                <div>
-                  <h2 className="text-base md:text-lg font-semibold mb-2">
-                    Templates
-                  </h2>
-                  {filteredTemplates.length > 0 ? (
-                    <div className="grid grid-cols-2 gap-2">
-                      {filteredTemplates.map((template) => {
-                        const isHorizontal =
-                          template.dimensions.width >
-                          template.dimensions.height * 1.5;
-                        const isMobileUnavailable =
-                          isMobileView && isHorizontal && !isWideScreen;
+          {/* Controls */}
+          <aside className="space-y-3 lg:order-1">
+            <h1 className="pb-1 font-display text-3xl">Finish your strip</h1>
 
+            <Segmented
+              options={modeOptions}
+              value={mode}
+              onChange={changeMode}
+            />
+
+            {mode === "template" ? (
+              <>
+                <Panel title={`Frames for ${photoCount} photos`}>
+                  {framesByOrientation.vertical.length > 0 &&
+                    framesByOrientation.horizontal.length > 0 && (
+                      <div className="mb-3">
+                        <Segmented
+                          options={orientationOptions}
+                          value={activeOrientation}
+                          onChange={changeOrientation}
+                        />
+                      </div>
+                    )}
+                  <div
+                    className={`grid gap-2 ${
+                      activeOrientation === "vertical" ? "grid-cols-4" : "grid-cols-3"
+                    }`}
+                  >
+                    {matchingTemplates.map((template) => (
+                      <button
+                        key={template.id}
+                        onClick={() => selectTemplate(template)}
+                        aria-pressed={selectedTemplate?.id === template.id}
+                        className={`overflow-hidden rounded-lg border text-left transition-colors ${
+                          selectedTemplate?.id === template.id
+                            ? "border-booth ring-1 ring-booth"
+                            : "border-cream/10 hover:border-cream/40"
+                        }`}
+                      >
+                        <div
+                          className={`bg-ink-3 bg-contain bg-center bg-no-repeat ${
+                            activeOrientation === "vertical" ? "aspect-[9/16]" : "aspect-video"
+                          }`}
+                          style={{ backgroundImage: `url("${template.image}")` }}
+                        />
+                        <span className="block truncate px-2 py-1.5 text-xs text-cream/80">
+                          {template.name}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </Panel>
+
+                {selectedTemplate?.assets?.length > 0 && (
+                  <Panel title="Frame stickers">
+                    <div className="grid grid-cols-3 gap-2">
+                      {selectedTemplate.assets.map((asset) => {
+                        const active = activeAssetIds.includes(asset.id);
                         return (
                           <button
-                            key={template.id}
-                            onClick={() =>
-                              !isMobileUnavailable &&
-                              handleTemplateSelect(template)
-                            }
-                            className={`p-1 md:p-2 rounded-lg flex flex-col items-center transition-all ${
-                              selectedTemplate?.id === template.id
-                                ? "bg-gradient-to-br from-blue-600 to-purple-600 shadow-lg"
-                                : isMobileUnavailable
-                                ? "bg-gray-700 cursor-not-allowed opacity-50"
-                                : "bg-gray-800 hover:bg-gray-700"
+                            key={asset.id}
+                            onClick={() => toggleAsset(asset.id)}
+                            aria-pressed={active}
+                            className={`flex flex-col items-center rounded-lg border p-1.5 transition-colors ${
+                              active
+                                ? "border-booth bg-booth/15"
+                                : "border-cream/10 hover:border-cream/40"
                             }`}
-                            disabled={isMobileUnavailable}
                           >
                             <div
-                              className="w-full h-12 md:h-16 bg-gray-700 mb-1 flex items-center justify-center bg-cover bg-center rounded"
-                              style={{
-                                backgroundImage: `url(${template.image})`,
-                              }}
+                              className="h-11 w-full bg-contain bg-center bg-no-repeat"
+                              style={{ backgroundImage: `url("${asset.preview}")` }}
                             />
-                            <span className="text-xs md:text-sm">
-                              {template.name}
-                            </span>
-                            <span className="text-xs text-gray-400">
-                              {template.photoCount} photos
-                              {isMobileUnavailable && " (Desktop only)"}
+                            <span className="mt-1 text-center text-[11px] text-cream/70">
+                              {formatAssetName(asset.id)}
                             </span>
                           </button>
                         );
                       })}
                     </div>
-                  ) : (
-                    <p className="text-gray-400 text-xs md:text-sm">
-                      No templates available for {images.length} photos.
-                    </p>
-                  )}
+                  </Panel>
+                )}
 
-                  {/* Date & Time Configuration */}
-                  <div className="bg-gray-800 p-3 md:p-4 rounded-lg mt-3 md:mt-4">
-                    <div className="flex justify-between items-center mb-2">
-                      <h2 className="text-base md:text-lg font-semibold flex items-center gap-2">
-                        Date & Time
-                      </h2>
-                      <button
-                        onClick={() =>
-                          setDateTimeConfig((prev) => ({
-                            ...prev,
-                            show: !prev.show,
-                          }))
-                        }
-                        className="px-2 py-1 text-xs md:text-sm bg-blue-600 rounded-lg hover:bg-blue-700"
-                      >
-                        {dateTimeConfig.show ? "Hide" : "Show"}
-                      </button>
-                    </div>
-
-                    {dateTimeConfig.show && (
-                      <div className="space-y-2 md:space-y-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs md:text-sm">
-                            Background:
-                          </span>
-                          <input
-                            type="color"
-                            value={dateTimeConfig.backgroundColor}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                backgroundColor: e.target.value,
-                              }))
-                            }
-                            className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
-                          />
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs md:text-sm">
-                            Text Color:
-                          </span>
-                          <input
-                            type="color"
-                            value={dateTimeConfig.textColor}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                textColor: e.target.value,
-                              }))
-                            }
-                            className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs md:text-sm">
-                            Date Font Size: {dateTimeConfig.dateFontSize}px
-                          </label>
-                          <input
-                            type="range"
-                            min="8"
-                            max="24"
-                            value={dateTimeConfig.dateFontSize}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                dateFontSize: parseInt(e.target.value),
-                              }))
-                            }
-                            className="w-full cursor-pointer accent-blue-500"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs md:text-sm">
-                            Time Font Size: {dateTimeConfig.timeFontSize}px
-                          </label>
-                          <input
-                            type="range"
-                            min="8"
-                            max="32"
-                            value={dateTimeConfig.timeFontSize}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                timeFontSize: parseInt(e.target.value),
-                              }))
-                            }
-                            className="w-full cursor-pointer accent-blue-500"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs md:text-sm">
-                            Width: {dateTimeConfig.width}px
-                          </label>
-                          <input
-                            type="range"
-                            min="120"
-                            max="300"
-                            value={dateTimeConfig.width}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                width: parseInt(e.target.value),
-                              }))
-                            }
-                            className="w-full cursor-pointer accent-blue-500"
-                          />
-                        </div>
-
-                        <p className="text-xs text-gray-400">
-                          Drag to reposition date/time display
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Template assets selection */}
-                  {selectedTemplate?.assets && (
-                    <div className="mt-3 md:mt-4">
-                      <button
-                        onClick={() =>
-                          setShowTemplateAssets(!showTemplateAssets)
-                        }
-                        className="w-full p-2 bg-gray-800 rounded-lg hover:bg-gray-700 transition-colors flex items-center justify-between"
-                      >
-                        <span>Template Assets</span>
-                        <span
-                          className={`transform transition-transform ${
-                            showTemplateAssets ? "rotate-180" : ""
-                          }`}
-                        >
-                          ▼
-                        </span>
-                      </button>
-                      {showTemplateAssets && (
-                        <div className="mt-2 grid grid-cols-3 gap-2">
-                          {selectedTemplate.assets.map((asset) => (
-                            <button
-                              key={asset.id}
-                              onClick={() => toggleTemplateAsset(asset.id)}
-                              className={`p-1 rounded-lg flex flex-col items-center ${
-                                activeTemplateAssets.some(
-                                  (a) => a.id === asset.id
-                                )
-                                  ? "bg-blue-600"
-                                  : "bg-gray-800 hover:bg-gray-700"
-                              }`}
-                            >
-                              <div
-                                className="w-full h-10 md:h-12 bg-cover bg-center bg-no-repeat"
-                                style={{
-                                  backgroundImage: `url(${asset.preview})`,
-                                  backgroundSize: "contain",
-                                }}
-                              />
-                              <span className="text-xs mt-1">{asset.id}</span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Template text inputs */}
-                  {templateTexts.length > 0 && (
-                    <div className="mt-3 md:mt-4 space-y-2 md:space-y-3">
-                      <h3 className="font-semibold text-base md:text-lg">
-                        Template Text
-                      </h3>
-                      {templateTexts.map((textOpt, index) => (
-                        <div key={index} className="space-y-2">
-                          <input
-                            type="text"
-                            value={textOpt.text}
-                            onChange={(e) =>
-                              updateTemplateText(index, e.target.value)
-                            }
-                            className="w-full p-2 text-xs md:text-base bg-gray-800 rounded-lg"
-                          />
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="color"
-                              value={textOpt.color}
-                              onChange={(e) => {
-                                const newTemplateTexts = [...templateTexts];
-                                newTemplateTexts[index].color = e.target.value;
-                                setTemplateTexts(newTemplateTexts);
-                                saveHistory();
-                              }}
-                              className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
-                            />
-                            <input
-                              type="range"
-                              min="10"
-                              max="40"
-                              value={textOpt.fontSize}
-                              onChange={(e) =>
-                                updateTemplateTextSize(
-                                  index,
-                                  parseInt(e.target.value)
-                                )
-                              }
-                              className="flex-1 cursor-pointer accent-blue-500"
-                            />
-                            <span className="text-xs w-8 text-right">
-                              {textOpt.fontSize}px
-                            </span>
-                          </div>
-                          <p className="text-xs text-gray-400">
-                            Drag to reposition text
-                          </p>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-
-                  {/* Custom text in template mode */}
-                  <div className="mt-3 md:mt-4 bg-gray-800 p-3 md:p-4 rounded-lg">
-                    <div className="flex justify-between items-center mb-2">
-                      <h3 className="font-semibold text-base md:text-lg flex items-center gap-2">
-                        <Type size={16} /> Additional Text
-                      </h3>
-                      <button
-                        onClick={addCustomText}
-                        className="px-2 py-1 text-xs md:text-sm bg-blue-600 rounded-lg hover:bg-blue-700"
-                      >
-                        Add Text
-                      </button>
-                    </div>
-                    {customTexts.map((text) => (
-                      <div
-                        key={text.id}
-                        className="mb-2 md:mb-3 p-2 bg-gray-700 rounded-lg relative"
-                      >
-                        <div className="flex justify-between items-center mb-1">
-                          <input
-                            type="text"
-                            value={text.text}
-                            onChange={(e) =>
-                              updateCustomText(text.id, "text", e.target.value)
-                            }
-                            className="w-full p-1 text-xs md:text-base bg-gray-800 rounded"
-                          />
-                          <button
-                            onClick={() => removeCustomText(text.id)}
-                            className="ml-2 p-1 text-red-400 hover:text-red-300"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={text.color}
-                            onChange={(e) =>
-                              updateCustomText(text.id, "color", e.target.value)
-                            }
-                            className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
-                          />
-                          <input
-                            type="range"
-                            min="10"
-                            max="40"
-                            value={text.fontSize}
-                            onChange={(e) =>
-                              updateCustomText(
-                                text.id,
-                                "fontSize",
-                                parseInt(e.target.value)
-                              )
-                            }
-                            className="flex-1 cursor-pointer accent-blue-500"
-                          />
-                          <span className="text-xs w-8 text-right">
-                            {text.fontSize}px
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-400 mt-1">
-                          Drag to reposition text
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <>
-                  {/* Layout Selection */}
-                  <div>
-                    <h2 className="text-base md:text-lg font-semibold mb-2">
-                      Layout
-                    </h2>
-                    <div className="flex gap-2 flex-wrap">
-                      <button
-                        onClick={() => {
-                          setLayout("vertical");
-                          saveHistory();
-                        }}
-                        className={`px-3 py-1 md:px-4 md:py-2 rounded-lg transition-all ${
-                          layout === "vertical"
-                            ? "bg-gradient-to-r from-blue-600 to-blue-700 shadow-lg"
-                            : "bg-gray-800 hover:bg-gray-700"
-                        }`}
-                      >
-                        Vertical
-                      </button>
-                      <button
-                        onClick={() => {
-                          setLayout("horizontal");
-                          saveHistory();
-                        }}
-                        className={`px-3 py-1 md:px-4 md:py-2 rounded-lg transition-all ${
-                          layout === "horizontal"
-                            ? "bg-gradient-to-r from-blue-600 to-blue-700 shadow-lg"
-                            : "bg-gray-800 hover:bg-gray-700"
-                        }`}
-                        disabled={images.length !== 2 && images.length !== 4}
-                      >
-                        Horizontal{" "}
-                        {images.length !== 2 &&
-                          images.length !== 4 &&
-                          "(2 or 4 photos only)"}
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Frame Color */}
-                  <div>
-                    <h2 className="text-base md:text-lg font-semibold mb-2">
-                      Frame Color
-                    </h2>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="color"
-                        value={frameColor}
-                        onChange={(e) => {
-                          setFrameColor(e.target.value);
-                          saveHistory();
-                        }}
-                        className="w-10 h-10 md:w-12 md:h-12 cursor-pointer rounded-lg border-2 border-gray-700"
-                      />
-                      <span className="text-xs md:text-sm bg-gray-800 px-2 md:px-3 py-1 rounded-lg">
-                        {frameColor}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Frame Width */}
-                  <div>
-                    <h2 className="text-base md:text-lg font-semibold mb-2">
-                      Frame Width
-                    </h2>
-                    <div className="bg-gray-800 p-2 md:p-3 rounded-lg">
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={frameWidth}
-                        onChange={(e) => {
-                          setFrameWidth(parseInt(e.target.value));
-                          saveHistory();
-                        }}
-                        className="w-full cursor-pointer accent-blue-500"
-                      />
-                      <div className="flex justify-between text-xs text-gray-400 mt-1">
-                        <span>Thin</span>
-                        <span>{frameWidth}px</span>
-                        <span>Thick</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Date & Time Configuration */}
-                  <div className="bg-gray-800 p-3 md:p-4 rounded-lg mt-3 md:mt-4">
-                    <div className="flex justify-between items-center mb-2">
-                      <h2 className="text-base md:text-lg font-semibold flex items-center gap-2">
-                        Date & Time
-                      </h2>
-                      <button
-                        onClick={() =>
-                          setDateTimeConfig((prev) => ({
-                            ...prev,
-                            show: !prev.show,
-                          }))
-                        }
-                        className="px-2 py-1 text-xs md:text-sm bg-blue-600 rounded-lg hover:bg-blue-700"
-                      >
-                        {dateTimeConfig.show ? "Hide" : "Show"}
-                      </button>
-                    </div>
-
-                    {dateTimeConfig.show && (
-                      <div className="space-y-2 md:space-y-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs md:text-sm">
-                            Background:
-                          </span>
-                          <input
-                            type="color"
-                            value={dateTimeConfig.backgroundColor}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                backgroundColor: e.target.value,
-                              }))
-                            }
-                            className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
-                          />
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs md:text-sm">
-                            Text Color:
-                          </span>
-                          <input
-                            type="color"
-                            value={dateTimeConfig.textColor}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                textColor: e.target.value,
-                              }))
-                            }
-                            className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs md:text-sm">
-                            Date Font Size: {dateTimeConfig.dateFontSize}px
-                          </label>
-                          <input
-                            type="range"
-                            min="8"
-                            max="24"
-                            value={dateTimeConfig.dateFontSize}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                dateFontSize: parseInt(e.target.value),
-                              }))
-                            }
-                            className="w-full cursor-pointer accent-blue-500"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs md:text-sm">
-                            Time Font Size: {dateTimeConfig.timeFontSize}px
-                          </label>
-                          <input
-                            type="range"
-                            min="8"
-                            max="32"
-                            value={dateTimeConfig.timeFontSize}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                timeFontSize: parseInt(e.target.value),
-                              }))
-                            }
-                            className="w-full cursor-pointer accent-blue-500"
-                          />
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-xs md:text-sm">
-                            Width: {dateTimeConfig.width}px
-                          </label>
-                          <input
-                            type="range"
-                            min="120"
-                            max="300"
-                            value={dateTimeConfig.width}
-                            onChange={(e) =>
-                              setDateTimeConfig((prev) => ({
-                                ...prev,
-                                width: parseInt(e.target.value),
-                              }))
-                            }
-                            className="w-full cursor-pointer accent-blue-500"
-                          />
-                        </div>
-
-                        <p className="text-xs text-gray-400">
-                          Drag to reposition date/time display
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Custom Text */}
-                  <div className="bg-gray-800 p-3 md:p-4 rounded-lg">
-                    <h2 className="text-base md:text-lg font-semibold mb-2 flex items-center gap-2">
-                      <Type size={16} /> Custom Text
-                    </h2>
-                    <input
-                      type="text"
-                      value={customText}
-                      onChange={(e) => {
-                        setCustomText(e.target.value);
-                        saveHistory();
-                      }}
-                      className="w-full p-2 text-xs md:text-base bg-gray-700 rounded-lg mb-2"
-                      placeholder="Enter your text here"
-                    />
-                    <div className="flex items-center gap-3 md:gap-4">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs md:text-sm">Color:</span>
-                        <input
-                          type="color"
-                          value={textColor}
-                          onChange={(e) => {
-                            setTextColor(e.target.value);
-                            saveHistory();
-                          }}
-                          className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
+                {templateTexts.length > 0 && (
+                  <Panel icon={Type} title="Frame text">
+                    {templateTexts.map((t, i) => (
+                      <div key={t.id} className="space-y-2">
+                        <textarea
+                          rows={t.text.split("\n").length}
+                          value={t.text}
+                          onChange={(e) => updateTemplateText(i, { text: e.target.value })}
+                          className={`${INPUT_CLASS} resize-none`}
+                        />
+                        <TextStyleRow
+                          color={t.color}
+                          fontSize={t.fontSize}
+                          max={Math.max(40, (t.baseFontSize ?? t.fontSize) * 2)}
+                          onChange={(patch) => updateTemplateText(i, patch)}
                         />
                       </div>
-                      <div className="flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs md:text-sm">Size:</span>
-                          <input
-                            type="range"
-                            min="10"
-                            max="40"
-                            value={textFontSize}
-                            onChange={(e) => {
-                              setTextFontSize(parseInt(e.target.value));
-                              saveHistory();
-                            }}
-                            className="flex-1 cursor-pointer accent-blue-500"
-                          />
-                          <span className="text-xs w-8 text-right">
-                            {textFontSize}px
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    <p className="text-xs text-gray-400 mt-1">
-                      Drag to reposition text
-                    </p>
-                  </div>
-
-                  {/* Additional Custom Text */}
-                  <div className="bg-gray-800 p-3 md:p-4 rounded-lg">
-                    <div className="flex justify-between items-center mb-2">
-                      <h2 className="text-base md:text-lg font-semibold flex items-center gap-2">
-                        <Type size={16} /> Additional Text
-                      </h2>
-                      <button
-                        onClick={addCustomText}
-                        className="px-2 py-1 text-xs md:text-sm bg-blue-600 rounded-lg hover:bg-blue-700"
-                      >
-                        Add Text
-                      </button>
-                    </div>
-                    {customTexts.map((text) => (
-                      <div
-                        key={text.id}
-                        className="mb-2 md:mb-3 p-2 bg-gray-700 rounded-lg relative"
-                      >
-                        <div className="flex justify-between items-center mb-1">
-                          <input
-                            type="text"
-                            value={text.text}
-                            onChange={(e) =>
-                              updateCustomText(text.id, "text", e.target.value)
-                            }
-                            className="w-full p-1 text-xs md:text-base bg-gray-800 rounded"
-                          />
-                          <button
-                            onClick={() => removeCustomText(text.id)}
-                            className="ml-2 p-1 text-red-400 hover:text-red-300"
-                          >
-                            <X size={14} />
-                          </button>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="color"
-                            value={text.color}
-                            onChange={(e) =>
-                              updateCustomText(text.id, "color", e.target.value)
-                            }
-                            className="h-5 w-5 md:h-6 md:w-6 cursor-pointer"
-                          />
-                          <input
-                            type="range"
-                            min="10"
-                            max="40"
-                            value={text.fontSize}
-                            onChange={(e) =>
-                              updateCustomText(
-                                text.id,
-                                "fontSize",
-                                parseInt(e.target.value)
-                              )
-                            }
-                            className="flex-1 cursor-pointer accent-blue-500"
-                          />
-                          <span className="text-xs w-8 text-right">
-                            {text.fontSize}px
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-400 mt-1">
-                          Drag to reposition text
-                        </p>
-                      </div>
                     ))}
+                  </Panel>
+                )}
+              </>
+            ) : (
+              <>
+                <Panel title="Layout & frame">
+                  <Segmented
+                    options={[
+                      { value: "vertical", label: "Vertical" },
+                      { value: "horizontal", label: "Horizontal" },
+                    ]}
+                    value={layout}
+                    onChange={(value) => {
+                      setLayout(value);
+                      setCustomTextPos(null);
+                    }}
+                  />
+                  <div className="flex items-center gap-3">
+                    <ColorField label="Frame color" value={frameColor} onChange={setFrameColor} />
+                    <span className="font-mono text-xs text-cream/50">{frameColor}</span>
                   </div>
+                  <RangeField
+                    label="Frame width"
+                    value={frameWidth}
+                    min={0}
+                    max={60}
+                    onChange={(v) => {
+                      setFrameWidth(v);
+                      setCustomTextPos(null);
+                    }}
+                  />
+                </Panel>
 
-                  {/* Background Image */}
-                  <div className="bg-gray-800 p-3 md:p-4 rounded-lg">
-                    <h2 className="text-base md:text-lg font-semibold mb-2 flex items-center gap-2">
-                      <ImageIcon size={16} /> Background Image
-                    </h2>
-                    <label className="flex items-center gap-2 p-2 text-xs md:text-base bg-gray-700 rounded-lg cursor-pointer hover:bg-gray-600 transition-colors">
-                      <Upload size={16} />
-                      <span>Upload Background</span>
+                <Panel icon={Type} title="Caption">
+                  <input
+                    type="text"
+                    value={customText}
+                    onChange={(e) => setCustomText(e.target.value)}
+                    className={INPUT_CLASS}
+                    placeholder="Write something"
+                  />
+                  <TextStyleRow
+                    color={textColor}
+                    fontSize={textFontSize}
+                    onChange={(patch) => {
+                      if (patch.color !== undefined) setTextColor(patch.color);
+                      if (patch.fontSize !== undefined) setTextFontSize(patch.fontSize);
+                    }}
+                  />
+                </Panel>
+
+                <Panel icon={ImageIcon} title="Background image">
+                  <div className="flex gap-2">
+                    <label className={buttonClass("ghost", "sm", "cursor-pointer")}>
+                      <Upload size={12} /> Upload
                       <input
                         type="file"
                         accept="image/*"
@@ -2228,204 +1342,82 @@ export default function FinalCapture() {
                       />
                     </label>
                     {backgroundImage && (
-                      <button
-                        onClick={() => {
-                          setBackgroundImage(null);
-                          saveHistory();
-                        }}
-                        className="mt-2 w-full py-1 text-xs md:text-sm text-red-400 hover:text-red-300 bg-gray-700 rounded-lg"
-                      >
-                        Remove Background
-                      </button>
+                      <Button variant="ghost" size="sm" onClick={() => setBackgroundImage(null)}>
+                        <X size={12} /> Remove
+                      </Button>
                     )}
                   </div>
+                </Panel>
 
-                  {/* Stickers */}
-                  <div className="bg-gray-800 p-3 md:p-4 rounded-lg">
-                    <h2 className="text-base md:text-lg font-semibold mb-2 flex items-center gap-2">
-                      <Smile size={16} /> Stickers
-                    </h2>
-                    <button
-                      onClick={() => setShowStickers(!showStickers)}
-                      className="w-full p-2 bg-gray-700 rounded-lg hover:bg-gray-600 transition-colors flex items-center justify-between"
-                    >
-                      <span>
-                        {showStickers ? "Hide Stickers" : "Show Stickers"}
-                      </span>
-                      <span
-                        className={`transform transition-transform ${
-                          showStickers ? "rotate-180" : ""
-                        }`}
-                      >
-                        ▼
-                      </span>
-                    </button>
-                    {showStickers && (
-                      <div className="mt-2 md:mt-3">
-                        <div className="grid grid-cols-4 gap-2">
-                          {stickerOptions.map((sticker, index) => (
-                            <button
-                              key={index}
-                              onClick={() => addSticker(sticker)}
-                              className="p-2 text-xl md:text-2xl bg-gray-700 rounded-lg hover:bg-gray-600 transition-colors flex items-center justify-center h-10 md:h-12"
-                            >
-                              {sticker.emoji}
-                            </button>
-                          ))}
-                        </div>
-                        {stickers.length > 0 && (
-                          <div className="mt-2">
-                            <p className="text-xs text-gray-400">
-                              Click on a sticker to remove it | Drag to move
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
+              </>
+            )}
 
-                  {/* Undo/Redo */}
-                  <div className="flex gap-2">
-                    <button
-                      onClick={undo}
-                      disabled={historyIndex <= 0}
-                      className={`flex-1 p-2 text-xs md:text-base rounded-lg flex items-center justify-center gap-2 transition-all ${
-                        historyIndex <= 0
-                          ? "bg-gray-700 text-gray-500 cursor-not-allowed"
-                          : "bg-gray-800 hover:bg-gray-700"
-                      }`}
-                    >
-                      <RotateCcw size={14} /> Undo
-                    </button>
-                    <button
-                      onClick={redo}
-                      disabled={historyIndex >= history.length - 1}
-                      className={`flex-1 p-2 text-xs md:text-base rounded-lg flex items-center justify-center gap-2 transition-all ${
-                        historyIndex >= history.length - 1
-                          ? "bg-gray-700 text-gray-500 cursor-not-allowed"
-                          : "bg-gray-800 hover:bg-gray-700"
-                      }`}
-                    >
-                      <RotateCw size={14} /> Redo
-                    </button>
-                  </div>
-                </>
-              )}
-
-              <div className="flex gap-3 md:gap-4 pt-3 md:pt-4">
-                <button
-                  onClick={() => navigate(-1)}
-                  className="flex items-center gap-2 px-3 py-1 md:px-4 md:py-2 text-xs md:text-base bg-gray-800 rounded-lg hover:bg-gray-700 transition-colors"
-                >
-                  <ChevronLeft size={16} /> Back
-                </button>
-                <div className="flex-1 flex gap-2">
-                  <button
-                    onClick={downloadStrip}
-                    disabled={
-                      (mode === "template" && !selectedTemplate) ||
-                      (mode === "custom" &&
-                        layout === "horizontal" &&
-                        images.length !== 2 &&
-                        images.length !== 4)
-                    }
-                    className={`flex-1 flex items-center gap-2 px-3 py-1 md:px-4 md:py-2 text-xs md:text-base rounded-lg justify-center transition-colors ${
-                      (mode === "template" && !selectedTemplate) ||
-                      (mode === "custom" &&
-                        layout === "horizontal" &&
-                        images.length !== 2 &&
-                        images.length !== 4)
-                        ? "bg-gray-700 cursor-not-allowed"
-                        : "bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 shadow-lg"
-                    }`}
+            <Panel
+              icon={Smile}
+              title="Stickers"
+              action={
+                selectedStickerId && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => removeSticker(selectedStickerId)}
                   >
-                    <Download size={16} /> Download
-                  </button>
+                    <Trash2 size={12} /> Remove
+                  </Button>
+                )
+              }
+            >
+              <div className="grid grid-cols-5 gap-1.5">
+                {[
+                  ...(logoSrc ? [{ id: LOGO_STICKER_ID, label: "Camcy logo", src: logoSrc }] : []),
+                  ...STICKER_LIBRARY,
+                ].map((sticker) => (
                   <button
-                    onClick={() => setShowShareOptions(!showShareOptions)}
-                    className="p-2 bg-gray-800 rounded-lg hover:bg-gray-700 transition-colors"
+                    key={sticker.id}
+                    onClick={() => addSticker(sticker.id)}
+                    title={sticker.label}
+                    aria-label={`Add ${sticker.label} sticker`}
+                    className="aspect-square rounded-lg p-1 transition-colors hover:bg-cream/10"
                   >
-                    <Share2 size={16} />
+                    <img src={sticker.src} alt="" className="h-full w-full object-contain" />
                   </button>
-                </div>
+                ))}
               </div>
+              <p className="text-xs text-cream/45">
+                Tap a sticker on the strip to resize or rotate it. Delete key or
+                double-click removes it.
+              </p>
+            </Panel>
 
-              {/* Share Options */}
-              {showShareOptions && (
-                <div className="flex gap-2 mt-2 animate-fadeIn">
-                  <button
-                    onClick={shareToInstagram}
-                    className="flex-1 flex items-center justify-center gap-2 p-2 text-xs md:text-base bg-gradient-to-r from-pink-500 to-yellow-500 rounded-lg hover:from-pink-600 hover:to-yellow-600 transition-colors"
-                  >
-                    <Instagram size={16} /> Instagram
-                  </button>
-                  <button
-                    onClick={shareToWhatsApp}
-                    className="flex-1 flex items-center justify-center gap-2 p-2 text-xs md:text-base bg-gradient-to-r from-green-500 to-green-600 rounded-lg hover:from-green-600 hover:to-green-700 transition-colors"
-                  >
-                    <MessageSquare size={16} /> WhatsApp
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
+            {/* Frames without a logo slot (Canva / classic) have it baked in or none at all */}
+            {(mode === "custom" || selectedTemplate?.logo) && (
+              <Panel title="Logo">
+                <label className="flex items-center gap-3 text-sm text-cream/80">
+                  <input
+                    type="checkbox"
+                    checked={showLogo}
+                    onChange={(e) => setShowLogo(e.target.checked)}
+                    className="h-4 w-4 accent-booth"
+                  />
+                  <Logo className="h-7 w-7" />
+                  Show the Camcy logo on the strip
+                </label>
+              </Panel>
+            )}
 
-          {/* Preview */}
-          <div
-            className="flex-1 bg-gray-900 p-4 md:p-6 rounded-xl flex justify-center items-center"
-            style={getAnimationStyle("preview")}
-          >
-            <div className="bg-white p-2 md:p-4 rounded-lg shadow-2xl transform transition-transform hover:scale-105 max-w-full overflow-auto">
-              {images.length > 0 ? (
-                <Stage
-                  width={
-                    mode === "template" && selectedTemplate
-                      ? isMobileView
-                        ? Math.min(selectedTemplate.dimensions.width, 400)
-                        : selectedTemplate.dimensions.width
-                      : layout === "vertical"
-                      ? 400
-                      : isMobileView
-                      ? 400
-                      : 800
-                  }
-                  height={
-                    mode === "template" && selectedTemplate
-                      ? isMobileView
-                        ? (selectedTemplate.dimensions.height /
-                            selectedTemplate.dimensions.width) *
-                          Math.min(selectedTemplate.dimensions.width, 400)
-                        : selectedTemplate.dimensions.height
-                      : layout === "vertical"
-                      ? 800
-                      : 400
-                  }
-                  ref={stageRef}
-                  scaleX={
-                    mode === "template" && selectedTemplate && isMobileView
-                      ? Math.min(1, 400 / selectedTemplate.dimensions.width)
-                      : 1
-                  }
-                  scaleY={
-                    mode === "template" && selectedTemplate && isMobileView
-                      ? Math.min(1, 400 / selectedTemplate.dimensions.width)
-                      : 1
-                  }
-                >
-                  <Layer>
-                    {mode === "template"
-                      ? renderTemplateStrip()
-                      : renderCustomStrip()}
-                  </Layer>
-                </Stage>
-              ) : (
-                <div className="w-full h-64 flex items-center justify-center text-gray-500">
-                  No images to display
-                </div>
-              )}
-            </div>
-          </div>
+            <DateTimeControls config={dateTimeConfig} onChange={setDateTimeConfig} />
+
+            <ExtraTextControls
+              texts={customTexts}
+              maxFontSize={Math.round(40 * uiScale)}
+              onAdd={addCustomText}
+              onUpdate={updateCustomText}
+              onRemove={removeCustomText}
+            />
+          </aside>
         </div>
+
+        <Credit className="mt-16" />
       </div>
     </div>
   );

@@ -1,1 +1,54 @@
 @import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-ink: #15110e;
+  --color-ink-2: #1d1814;
+  --color-ink-3: #29221d;
+  --color-cream: #f2e8d5;
+  --color-booth: #c8322f;
+  --color-booth-dark: #a82623;
+  --color-pine: #4f8a68;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-ink);
+    color: var(--color-cream);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background-color: var(--color-booth);
+    color: var(--color-cream);
+  }
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+@utility animate-marquee {
+  animation: marquee 45s linear infinite;
+}
+
+/* Dotted "cutting mat" behind the strip preview */
+@utility bg-dots {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--color-cream) 9%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 18px 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
