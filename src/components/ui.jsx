@@ -1,7 +1,16 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import Snowfall from "react-snowfall";
 import { FiGithub } from "react-icons/fi";
+import { Check, Copy, ExternalLink, X } from "lucide-react";
 import { buttonClass } from "./buttonClass";
+import {
+  copyPageLink,
+  isAndroid,
+  isInAppBrowser,
+  isIOS,
+  openInRealBrowser,
+} from "../utils/inAppBrowser";
 
 export function Button({ variant, size, className = "", ...props }) {
   return <button {...props} className={buttonClass(variant, size, className)} />;
@@ -116,5 +125,69 @@ export function Snow() {
         zIndex: 0,
       }}
     />
+  );
+}
+
+// Shown inside Instagram/TikTok/etc. browsers, where the camera and
+// downloads often don't work, to get people into Safari or Chrome.
+export function InAppBanner() {
+  const [hidden, setHidden] = useState(false);
+  const [copied, setCopied] = useState(false);
+  if (!isInAppBrowser || hidden) return null;
+
+  const copy = async () => {
+    if (await copyPageLink()) {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    }
+  };
+  const browser = isIOS ? "Safari" : isAndroid ? "Chrome" : "your browser";
+
+  return (
+    <div
+      role="region"
+      aria-label="Open in browser"
+      className="relative z-50 border-b border-ink/10 bg-cream text-ink"
+    >
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 pr-12">
+        <p className="min-w-0 flex-1 basis-60 text-sm leading-snug">
+          <strong className="font-medium">Open Camcy in {browser}</strong>
+          <span className="text-ink/70">
+            {" "}
+            so the camera and downloads work. Or tap{" "}
+            <span aria-hidden="true">•••</span>
+            <span className="sr-only">the menu</span> and choose{" "}
+            <em>Open in external browser</em>.
+          </span>
+        </p>
+        <div className="flex gap-2">
+          {(isIOS || isAndroid) && (
+            <button
+              type="button"
+              onClick={openInRealBrowser}
+              className={buttonClass("primary", "sm")}
+            >
+              <ExternalLink size={14} /> Open in {browser}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={copy}
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-ink/25 px-3 py-1.5 text-xs font-medium text-ink transition-colors hover:bg-ink/5"
+          >
+            {copied ? <Check size={14} /> : <Copy size={14} />}
+            {copied ? "Copied" : "Copy link"}
+          </button>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => setHidden(true)}
+        aria-label="Dismiss"
+        className="absolute right-2 top-2 rounded-full p-1.5 text-ink/60 hover:bg-ink/5 hover:text-ink"
+      >
+        <X size={16} />
+      </button>
+    </div>
   );
 }

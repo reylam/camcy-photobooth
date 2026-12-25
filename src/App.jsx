@@ -2,6 +2,7 @@ import { Route, Routes, useLocation } from "react-router-dom";
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { Music, Pause, Volume2, VolumeX } from "lucide-react";
 import Home from "./pages/Home";
+import { InAppBanner } from "./components/ui";
 
 function PageLoading() {
   return (
@@ -125,6 +126,7 @@ export default function App() {
   return (
     <>
       <audio ref={audioRef} loop preload="auto" />
+      <InAppBanner />
 
       <div className="fixed bottom-4 right-4 z-50 flex flex-col items-end gap-2">
         {needsInteraction && wantsMusicRef.current && (

@@ -22,7 +22,8 @@ Other pieces:
 - `src/ar/` – face tracking (MediaPipe Face Landmarker), the live face effects drawn on a canvas over the camera, and the camera backgrounds (`backgrounds.js`, `useBackground.js`)
 - `src/art/` – SVG art drawn in code: face-effect art (`faceArt.js`), die-cut stickers (`stickers.js`) and the frame stickers for the non-Christmas Canva frames (`frameStickers.js`). `stickers.js` also lists illustrated stickers made in Canva (`src/assets/stickers/`, transparent 512px PNGs)
 - `src/utils/filters.js` – photo filters, shared by the live preview and the exported strip
-- `src/components/ui.jsx` – shared UI (buttons, labels, header, footer, snow)
+- `src/utils/inAppBrowser.js` – links opened from Instagram, TikTok, Facebook, Threads etc. load in the app's own browser, where the camera and downloads often fail. On Android the page jumps to Chrome straight away (`intent://`, called from `main.jsx`; once per session, and the fallback URL gets `?inapp=1` so it can't loop). iOS can't be forced, so `InAppBanner` (in `ui.jsx`, shown on every page) has "Open in Safari" (`x-safari-https://`, works on recent iOS), "Copy link" and the ••• → "Open in external browser" hint
+- `src/components/ui.jsx` – shared UI (buttons, labels, header, footer, snow, in-app browser banner)
 - `src/App.jsx` – routes and per-page background music
 
 ## Adding a template
